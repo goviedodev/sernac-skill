@@ -402,10 +402,13 @@ end
 ```
 sernac_jido/
 ├── mix.exs
+├── docker-compose.yml               ← Postgres (contenedor "sernac-skill")
+├── .env                             ← credenciales locales (NO se commitea)
 ├── config/
 ├── lib/
 │   ├── sernac/
 │   │   ├── application.ex
+│   │   ├── repo.ex                 ← Sernac.Repo (AshPostgres.Repo)
 │   │   ├── actions/
 │   │   │   ├── collect_problem.ex
 │   │   │   ├── extract_data.ex
@@ -421,6 +424,9 @@ sernac_jido/
 │   │   │   └── reclamo_agent.ex
 │   │   ├── workflows/
 │   │   │   └── reclamo_workflow.ex
+│   │   ├── reclamos/                ← dominio Ash de persistencia
+│   │   │   ├── reclamos.ex          ← Sernac.Reclamos (Ash.Domain)
+│   │   │   └── reclamo.ex           ← Sernac.Reclamos.Reclamo (Ash.Resource)
 │   │   ├── llm/
 │   │   │   └── client.ex           ← wrapper para jido_ai
 │   │   └── browser/
@@ -430,6 +436,8 @@ sernac_jido/
 │       └── live/
 │           └── reclamo_live.ex     ← chat UI
 ├── priv/
+│   ├── repo/
+│   │   └── migrations/             ← generadas por ash_postgres
 │   └── scripts/
 │       ├── package.json
 │       ├── login_claveunica.js
@@ -437,7 +445,127 @@ sernac_jido/
 └── test/
     └── sernac/
         ├── actions_test/
-        └── agents_test/
+        ├── agents_test/
+        └── reclamos_test/
+```
+
+---
+
+## 🗄️ Persistencia: Ash Framework + Postgres (Docker)
+
+Por ahora el único dato que necesitamos persistir es el **número de folio/ticket** que SERNAC
+entrega al confirmar el envío del reclamo (ver Action `submit` / `show_result` más abajo). Todo
+lo demás (RUT, clave, texto del reclamo en borrador) vive solo en el estado transitorio del
+Agent y **no se guarda en base de datos**.
+
+### Postgres vía Docker
+
+El contenedor se llama **`sernac-skill`**. `docker-compose.yml` en la raíz del proyecto:
+
+```yaml
+services:
+  sernac-skill:
+    image: postgres:16-alpine
+    container_name: sernac-skill
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sernac
+      POSTGRES_PASSWORD: sernac_dev_2026
+      POSTGRES_DB: sernac_reclamos_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - sernac_skill_pgdata:/var/lib/postgresql/data
+
+volumes:
+  sernac_skill_pgdata:
+```
+
+```bash
+docker compose up -d          # levanta el contenedor sernac-skill
+mix ash.setup                 # crea la BD y corre migraciones (o ash_postgres.generate_migrations + ecto.migrate)
+```
+
+> Las credenciales de arriba son solo para desarrollo local. En `config/dev.exs` se leen desde
+> variables de entorno (`.env`, no commiteado) en vez de quedar hardcodeadas en `config/prod.exs`.
+
+### Dominio y recurso Ash
+
+```elixir
+# lib/sernac/repo.ex
+defmodule Sernac.Repo do
+  use AshPostgres.Repo, otp_app: :sernac
+end
+```
+
+```elixir
+# lib/sernac/reclamos/reclamos.ex
+defmodule Sernac.Reclamos do
+  use Ash.Domain
+
+  resources do
+    resource Sernac.Reclamos.Reclamo
+  end
+end
+```
+
+```elixir
+# lib/sernac/reclamos/reclamo.ex
+defmodule Sernac.Reclamos.Reclamo do
+  use Ash.Resource,
+    otp_app: :sernac,
+    domain: Sernac.Reclamos,
+    data_layer: AshPostgres.DataLayer
+
+  postgres do
+    table "reclamos"
+    repo Sernac.Repo
+  end
+
+  attributes do
+    uuid_primary_key :id
+    # Único dato que nos interesa guardar por ahora: el folio que entrega SERNAC
+    attribute :folio, :string, allow_nil?: false, public?: true
+    create_timestamp :inserted_at
+  end
+
+  actions do
+    defaults [:read]
+
+    create :registrar do
+      accept [:folio]
+    end
+  end
+
+  identities do
+    identity :unique_folio, [:folio]
+  end
+end
+```
+
+### Dónde se guarda el folio en el flujo
+
+El Action `show_result` (último paso del flujo, ver mapeo más abajo) recibe el folio devuelto
+por `submit` y lo persiste con Ash antes de mostrárselo al usuario:
+
+```elixir
+defmodule Sernac.Actions.ShowResult do
+  use Jido.Action,
+    name: "show_result",
+    schema: [
+      folio: [type: :string, required: true]
+    ]
+
+  def run(%{folio: folio}, _opts) do
+    Sernac.Reclamos.Reclamo
+    |> Ash.Changeset.for_create(:registrar, %{folio: folio})
+    |> Ash.create()
+    |> case do
+      {:ok, _reclamo} -> {:ok, %{folio: folio, guardado: true}}
+      {:error, error} -> {:error, error}
+    end
+  end
+end
 ```
 
 ---
@@ -446,7 +574,9 @@ sernac_jido/
 
 - **NUNCA guardar RUT o contraseñas en estado persistente del Agent**
 - Las credenciales de ClaveÚnica se piden en el Action `confirm_data` y se pasan directamente al script de browser, sin almacenarlas
-- El Agent state solo guarda datos del reclamo (empresa, descripción, etc.)
+- El Agent state solo guarda datos del reclamo (empresa, descripción, etc.) en memoria, no en Postgres
+- **La única persistencia en base de datos es el folio/ticket de SERNAC** (`Sernac.Reclamos.Reclamo`) — nada de RUT, clave, ni texto del reclamo se escribe en la tabla
+- Credenciales de Postgres (`sernac-skill`) fuera del repo, vía `.env` / variables de entorno
 - Timeout de 30 min en las pausas `receive` para evitar procesos zombies
 
 ---
@@ -462,6 +592,8 @@ defp deps do
     {:phoenix, "~> 1.7"},
     {:phoenix_liveview, "~> 0.20"},
     {:phoenix_pubsub, "~> 2.1"},
+    {:ash, "~> 3.0"},           # persistencia declarativa
+    {:ash_postgres, "~> 2.0"},  # data layer Postgres para Ash
     {:jason, "~> 1.4"}
   ]
 end
@@ -486,4 +618,5 @@ end
 
 ---
 
-> **Versión**: 1.0.0 | **Basado en**: skill sernac-reclamo v1.1.0 | **Julio 2026**
+> **Versión**: 1.1.0 | **Basado en**: skill sernac-reclamo v1.1.0 | **Julio 2026**
+> Cambios en 1.1.0: persistencia del folio SERNAC con Ash Framework + Postgres (Docker, contenedor `sernac-skill`)
