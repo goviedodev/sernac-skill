@@ -1,42 +1,66 @@
-# 🏛️ SERNAC Reclamo — Skill para AI Coding Assistants
+<p align="center">
+  <img src="https://img.shields.io/badge/SERNAC-Reclamo%20Automatizado-003366?style=for-the-badge&logo=chile&logoColor=white" alt="SERNAC Reclamo">
+  <img src="https://img.shields.io/badge/versión-1.1.0-00BFFF?style=for-the-badge" alt="Versión">
+  <img src="https://img.shields.io/badge/licencia-MIT-green?style=for-the-badge" alt="Licencia MIT">
+</p>
 
-> Automatiza la presentación de **Reclamos ante el SERNAC** (Servicio Nacional del Consumidor de Chile) usando tu AI coding assistant favorito.
+<p align="center">
+  <img src="https://img.shields.io/badge/Claude%20Code-ready-8A2BE2?style=flat-square" alt="Claude Code">
+  <img src="https://img.shields.io/badge/OpenCode-ready-000000?style=flat-square" alt="OpenCode">
+  <img src="https://img.shields.io/badge/Cline-ready-FF6B35?style=flat-square" alt="Cline">
+  <img src="https://img.shields.io/badge/Cursor-ready-000000?style=flat-square" alt="Cursor">
+  <img src="https://img.shields.io/badge/Windsurf-ready-0066FF?style=flat-square" alt="Windsurf">
+  <img src="https://img.shields.io/badge/Freebuff-ready-00C853?style=flat-square" alt="Freebuff">
+</p>
+
+<h1 align="center">🏛️ SERNAC Reclamo</h1>
+<p align="center"><strong>Skill portable para AI Coding Assistants</strong><br>
+Automatiza la presentación de Reclamos ante el SERNAC (Chile)</p>
+
+<p align="center">
+  <a href="#-instalación">🚀 Instalación</a> •
+  <a href="#-cómo-funciona">🗣️ Cómo funciona</a> •
+  <a href="#-ejemplo-real">📋 Ejemplo real</a> •
+  <a href="#-estructura">📁 Estructura</a> •
+  <a href="#-contribuir">🤝 Contribuir</a>
+</p>
 
 ---
 
-## 📦 ¿Qué incluye esta skill?
+> 🎥 *¿Quieres verlo en acción? Hay un ejemplo real más abajo con el folio R2026W11298159*
 
-Una **skill portable** que cualquier AI coding assistant (Claude Code, Cline, OpenCode, Cursor, Windsurf, Freebuff, etc.) puede cargar para:
+<br>
 
-1. Conversar contigo de forma natural para entender tu problema
-2. Redactar el texto del reclamo y **mostrártelo para que lo apruebes o edites**
-3. Iniciar sesión automáticamente con **ClaveÚnica** en el portal de SERNAC
-4. Navegar por el portal: Reclamo → Ingresar → Aceptar términos
-5. Guiarte paso a paso mientras completa el formulario
-6. Enviar el reclamo y mostrarte el **número de folio** de confirmación
+## 🧠 ¿Qué hace esta skill?
+
+Carga estas instrucciones en tu AI assistant favorito y **en minutos tendrás un reclamo presentado ante SERNAC**, sin repetir datos mil veces ni navegar entre mil pantallas.
+
+| Capacidad | Detalle |
+|-----------|---------|
+| 🎤 **Escucha activa** | El AI conversa contigo para entender tu problema |
+| ✍️ **Redacción automática** | Redacta el texto formal del reclamo basado en tu relato |
+| ✅ **Aprobación previa** | Te muestra el texto para que lo apruebes o edites **antes** de enviar |
+| 🔐 **Login automático** | ClaveÚnica o Clave SERNAC — sin copiar/pegar manual |
+| 🤖 **Navegación automatizada** | Recorre el portal paso a paso mientras te explica |
+| 📄 **Folio de confirmación** | Te entrega el número de seguimiento del reclamo |
 
 ---
 
 ## 🚀 Instalación
 
-### Claude Code
+### Claude Code (recomendado)
 
 ```bash
-# Opción 1: Desde este repositorio GitHub (recomendado)
+# Un solo comando y ya está lista
 npx skills add goviedodev/sernac-skill --yes
-
-# Opción 2: Desde directorio local
-git clone https://github.com/goviedodev/sernac-skill.git
-cd sernac-skill
-npx skills add . --list
-npx skills add . --skill sernac-reclamo --yes
 ```
+
+> Luego solo dile a Claude: *"Carga la skill sernac-reclamo y ayúdame a hacer un reclamo"*
 
 ### OpenCode
 
-Copia el archivo `.agents/skills/sernac-reclamo/SKILL.md` a tu carpeta de reglas:
-
 ```bash
+# Copia el archivo a la carpeta de reglas
 cp .agents/skills/sernac-reclamo/SKILL.md .opencode/rules/sernac-reclamo.md
 ```
 
@@ -61,153 +85,196 @@ cp .agents/skills/sernac-reclamo/SKILL.md .windsurfrules/sernac-reclamo.md
 ### Freebuff / Buffy
 
 ```javascript
+// Solo escribe esto y la skill se carga automáticamente
 skill("sernac-reclamo")
 ```
 
 ### Manual (universal)
 
-Incluye esto al inicio de tu conversación con el AI:
+Si tu herramienta no está en la lista, simplemente dile al AI al inicio:
 
 ```
 Tienes acceso a las instrucciones en [ruta]/SKILL.md.
-Léelas y síguelos para ayudarme con mi reclamo en SERNAC.
+Léelas y síguelas para ayudarme con mi reclamo en SERNAC.
 ```
 
 ---
 
-## 🗣️ Cómo funciona (experiencia de usuario)
+## 🗣️ Cómo funciona
 
-Cuando cargues la skill y le digas al AI "quiero hacer un reclamo", esto es lo que pasará:
+Cuando cargues la skill y le digas al AI *"quiero hacer un reclamo"*, la experiencia es fluida y conversacional:
 
-### Paso 1: Te pregunta qué pasó 🎤
+### 🎤 Paso 1: Te pregunta qué pasó
 
-> "Cuéntame qué pasó, ¿cuál es el problema que tuviste?"
+> *"Cuéntame qué pasó, ¿cuál es el problema que tuviste?"*
 
-Tú cuentas tu problema con tus propias palabras, como si hablaras con un asistente.
+Tú cuentas tu problema con tus propias palabras. Sin formularios, sin estructura rígida.
 
-### Paso 2: Pregunta solo lo que falte ❓
+### ❓ Paso 2: Pregunta solo lo que falte
 
-El AI revisa si faltan datos (empresa, fecha, etc.) y pregunta uno por uno de forma natural.
+El AI analiza tu relato, identifica qué datos ya tienes y pregunta solo lo que falta, de forma natural.
 
-### Paso 3: Redacta el reclamo y te lo muestra para aprobación ✍️
+| Si no diste... | Pregunta |
+|:---|---|
+| **Empresa** | "¿Sabes el nombre de la empresa? Si no lo sabes, dime el rubro y te ayudo a encontrarla." |
+| **Fecha** | "¿Cuándo pasó? Si no sabes el día exacto, dime aproximadamente (mes y año)." |
+| **Producto** | "¿Qué producto o servicio contrataste exactamente?" |
+| **Solicitud** | "¿Qué esperas? ¿Reembolso, cambio, reparación, indemnización?" |
 
-**Esta es la parte clave.** El AI NO envía nada sin tu aprobación. Te va a mostrar algo como:
+### ✍️ Paso 3: Redacta y muestra el texto (para aprobación)
 
-> "Esto es lo que voy a poner en el reclamo. Revísalo y dime si quieres cambiar algo:
+**Esta es la clave de la skill.** El AI redacta un texto formal basado en lo que contaste y te lo muestra para que lo apruebes:
+
+> 📝 **Esto es lo que voy a poner en el reclamo. Revísalo:**
 >
-> 📝 **Descripción del problema:**
-> *[texto redactado por el AI basado en lo que contaste]*
+> **Descripción:** *[texto redactado por el AI]*<br>
+> **Solicitud:** *[lo que pides]*<br>
+> **Monto:** $xxx
 >
-> 📋 **Solicitud:**
-> *[lo que pides: reembolso, indemnización, etc.]*
+> ¿Está bien así o quieres cambiar algo?
+
+Tú puedes decir *"cambia esto"*, *"agrégale tal cosa"*. El AI itera hasta que digas *"está bien"*.
+
+### 🤖 Paso 4: Automatiza el proceso
+
+El AI abre el navegador, inicia sesión con tus credenciales, navega el portal de SERNAC y completa el formulario con los datos que aprobaste — mientras te explica cada paso.
+
+### ✅ Paso 5: Resultado
+
+Te entrega el **número de folio** del reclamo y te explica qué sigue:
+
+> ✅ **Reclamo enviado exitosamente**
+> **Folio:** R2026W11298159
+> **Empresa:** Phoenix
+> **Monto reclamado:** $5.000.000
 >
-> 💰 **Monto reclamado:** $xxx
->
-> ¿Está bien así? ¿Quieres que ajuste algo?"
+> SERNAC se contactará con la empresa para iniciar la mediación.
 
-Tú puedes decir "cambia esto", "agrégale tal cosa", y el AI ajusta. Solo cuando tú digas "está bien", continúa.
+---
 
-### Paso 4: Automatiza el proceso 🤖
+## 📋 Ejemplo real
 
-El AI abre el navegador, inicia sesión con tu ClaveÚnica, navega el portal y completa el formulario con los datos que aprobaste — todo mientras te va explicando lo que hace.
+El primer reclamo se hizo con esta skill el **26 de julio de 2026**:
 
-### Paso 5: Te da el resultado ✅
-
-Te entrega el **número de folio** del reclamo y te explica qué sigue.
+| Dato | Valor |
+|------|-------|
+| 🏢 **Empresa** | Phoenix (servicio de cobranza) |
+| 📂 **Categoría** | No me hostiguen (Cobranzas) |
+| 📅 **Fecha del incidente** | Sábado 25 de julio 2026 |
+| 📝 **Problema** | Hostigamiento telefónico reiterado sin respetar plazo mínimo de 1 mes |
+| 💰 **Solicitud** | $5.000.000 por daños psicológicos |
+| ✅ **Folio asignado** | **`R2026W11298159`** |
+| ⏱️ **Tiempo total** | ~3 minutos (conversación + automatización) |
 
 ---
 
 ## 📋 Datos que necesitas tener a mano
 
-| Dato | Ejemplo | ¿Obligatorio? |
-|------|---------|---------------|
-| RUT | `11.111.111-1` (con guión y DV) | ✅ Sí |
-| Clave ClaveÚnica | La del usuario | ✅ Sí |
-| Empresa/Proveedor | Nombre de la empresa | ✅ Sí |
-| Fecha del incidente | 25/07/2026 | ✅ Sí |
-| Descripción del problema | Lo que pasó | ✅ Sí |
-| Qué solución esperas | Reembolso, cambio, indemnización | ✅ Sí |
-| Producto/Servicio | Lo que compraste o contrataste | ✅ Sí |
-| Monto (si aplica) | $5.000.000 | Depende |
+| Dato | Ejemplo | Obligatorio |
+|------|---------|:-----------:|
+| RUT | `11.111.111-1` (con guión y DV) | ✅ |
+| Clave ClaveÚnica | Tu contraseña | ✅ |
+| Nombre de la empresa | "Phoenix", "Entel", "Banco Estado" | ✅ |
+| Fecha del problema | 25/07/2026 | ✅ |
+| Producto/Servicio | "Celular Samsung", "Plan internet" | ✅ |
+| Descripción | Lo que pasó (con detalles) | ✅ |
+| Solicitud | Reembolso, cambio, indemnización | ✅ |
+| Monto (si aplica) | $5.000.000 | Opcional |
+| Documentos | Boleta, contrato, capturas | Opcional |
 
-> 💡 **¿No tienes ClaveÚnica?** También puedes crear una cuenta directo en SERNAC ("Clave SERNAC") con tu correo electrónico. La skill cubre ambas opciones, pero ClaveÚnica es más rápida porque ya la mayoría de los chilenos la tiene.
+> 💡 **¿No tienes ClaveÚnica?** Crea una cuenta "Clave SERNAC" con tu correo en el portal. La skill también lo cubre.
 
 ---
 
-## 👨‍💻 Para desarrolladores: Script Playwright
+## 👨‍💻 Para desarrolladores
 
-Si quieres ejecutar la automatización directamente sin un AI assistant, la skill incluye un script base en **Playwright** (Node.js):
+### Script Playwright autónomo
+
+Si quieres ejecutar la automatización sin un AI assistant:
 
 ```bash
 mkdir sernac-bot && cd sernac-bot
 npm init -y
 npm install playwright
 npx playwright install chromium
-node sernac-automation.js 11.111.111-1 tu-clave
 ```
 
-> ⚠️ ClaveÚnica puede pedir Captcha o 2FA. Si pasa, usa `headless: false` para ver el navegador e interactuar manualmente.
+```javascript
+// sernac-automation.js
+const { chromium } = require('playwright');
+// ... (ver el script completo en .agents/skills/sernac-reclamo/SKILL.md)
+```
+
+> ⚠️ ClaveÚnica puede pedir Captcha o 2FA. Usa `headless: false` para sesiones interactivas.
 
 ---
 
 ## 📁 Estructura del repositorio
 
 ```
-sernac-skill/
-├── README.md                              ← Este archivo (instrucciones de instalación)
-├── .gitignore
-├── package.json                           ← Metadata del skill
-└── .agents/
-    └── skills/
-        └── sernac-reclamo/
-            ├── SKILL.md                   ← 🧠 La skill principal (el corazón del proyecto)
-            └── README.md                  ← README interno de la skill
+📦 sernac-skill
+├── 📄 README.md                    ← Este archivo
+├── 📄 .gitignore
+├── 📄 package.json                 ← Metadata del skill
+└── 📁 .agents/
+    └── 📁 skills/
+        └── 📁 sernac-reclamo/
+            ├── 📄 SKILL.md         ← 🧠 La skill (el corazón)
+            └── 📄 README.md        ← README interno
 ```
 
 ---
 
-## ⚖️ Consideraciones legales y éticas
+## ⚖️ Consideraciones legales
 
 | Principio | Regla |
 |-----------|-------|
-| 🔐 **Datos sensibles** | RUT y ClaveÚnica son identidad digital nacional. Trátalos con extremo cuidado |
-| 👤 **Uso personal** | Diseñada para que consumidores chilenos ejerzan sus derechos |
-| ⚖️ **Veracidad** | Cada reclamo es una gestión legal. Los datos deben ser veraces |
-| 🚦 **Rate limiting** | Máximo 1-2 intentos por minuto. Respeta los servidores públicos |
-| 📝 **No abuses** | No uses para spam, fuerza bruta, o pruebas de carga |
+| 🔐 **Datos sensibles** | RUT y ClaveÚnica = identidad digital nacional. Extremo cuidado |
+| 👤 **Uso personal** | Para que consumidores chilenos ejerzan sus derechos |
+| ⚖️ **Veracidad** | El reclamo es una gestión legal. Datos veraces |
+| 🚦 **Rate limiting** | Máximo 1-2 intentos/min. Respeta servidores públicos |
+| 🚫 **No abuses** | No uses para spam o ataques de fuerza bruta |
 
-**⚠️ Importante:** Esta skill está diseñada para que **TÚ** (el usuario afectado) hagas tu reclamo. No la uses para hacer reclamos en nombre de otros sin su consentimiento explícito.
+> ⚠️ Esta skill es para que **TÚ** hagas tu reclamo. No para hacer reclamos en nombre de terceros sin consentimiento.
 
 ---
 
 ## 🔗 Links oficiales
 
-| Recurso | URL |
-|---------|-----|
-| 🌐 **SERNAC** | https://www.sernac.cl |
-| 🔑 **Portal del Consumidor** | https://www.sernac.cl/app/consumidor/ |
-| 🆔 **ClaveÚnica** | https://claveunica.gob.cl |
-| 🔄 **Recuperar ClaveÚnica** | https://recuperar.claveunica.gob.cl |
-| 📞 **Teléfono SERNAC** | `800 700 100` (gratuito nacional) |
+| Recurso | Link |
+|---------|------|
+| 🌐 SERNAC | [sernac.cl](https://www.sernac.cl) |
+| 🔑 Portal del Consumidor | [sernac.cl/app/consumidor](https://www.sernac.cl/app/consumidor/) |
+| 🆔 ClaveÚnica | [claveunica.gob.cl](https://claveunica.gob.cl) |
+| 🔄 Recuperar ClaveÚnica | [recuperar.claveunica.gob.cl](https://recuperar.claveunica.gob.cl) |
+| 📞 Teléfono SERNAC | `800 700 100` (gratuito nacional) |
 
 ---
 
 ## 🤝 Contribuir
 
-¿Encontraste un error? ¿Los selectores del sitio cambiaron? ¿Quieres mejorar algo?
+¿Los selectores del sitio cambiaron? ¿Se te ocurre una mejora?
 
-1. Haz fork del repo
+1. Haz [fork](https://github.com/goviedodev/sernac-skill/fork) del repo
 2. Crea tu rama: `git checkout -b mi-mejora`
-3. Actualiza los selectores o instrucciones en `SKILL.md`
-4. Haz commit y push
-5. Abre un Pull Request
+3. Actualiza `SKILL.md`
+4. Commit y push
+5. Abre un [Pull Request](https://github.com/goviedodev/sernac-skill/pulls)
 
 ---
 
-## 📄 Licencia
+## ⭐ Apoya el proyecto
 
-MIT — Haz lo que quieras, pero úsalo con responsabilidad.
+Si esta skill te sirvió, **dale estrella al repo** ⭐ para que más personas la encuentren.
 
 ---
 
-> **Versión**: 1.1.0 | **Actualización**: Julio 2026 | **Repo**: [github.com/goviedodev/sernac-skill](https://github.com/goviedodev/sernac-skill)
+<p align="center">
+  <sub>Hecho con ❤️ para los consumidores chilenos</sub><br>
+  <sub>
+    <a href="https://github.com/goviedodev/sernac-skill">github.com/goviedodev/sernac-skill</a> •
+    <strong>v1.1.0</strong> •
+    Julio 2026 •
+    <a href="https://opensource.org/licenses/MIT">MIT License</a>
+  </sub>
+</p>
