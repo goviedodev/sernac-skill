@@ -10,10 +10,11 @@ Una **skill portable** que cualquier AI coding assistant (Claude Code, Cline, Op
 
 1. Conversar contigo de forma natural para entender tu problema
 2. Redactar el texto del reclamo y **mostrártelo para que lo apruebes o edites**
-3. Iniciar sesión automáticamente con **ClaveÚnica** en el portal de SERNAC
-4. Navegar por el portal: Reclamo → Ingresar → Aceptar términos
-5. Guiarte paso a paso mientras completa el formulario
-6. Enviar el reclamo y mostrarte el **número de folio** de confirmación
+3. **Pedirte tu RUT** (cada persona ingresa el suyo — no hay RUT fijo)
+4. Iniciar sesión automáticamente con **tu ClaveÚnica** en el portal de SERNAC
+5. Navegar por el portal: Reclamo → Ingresar → Aceptar términos
+6. Guiarte paso a paso mientras completa el formulario
+7. Enviar el reclamo y mostrarte el **número de folio** de confirmación
 
 ---
 
