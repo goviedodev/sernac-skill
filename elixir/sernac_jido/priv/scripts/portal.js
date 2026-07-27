@@ -22,22 +22,71 @@ const ESPERA_HUMANO = 5 * 60 * 1000; // login y captcha los resuelve la persona
 const ESPERA_CORTA = 15 * 1000;
 const CAPTURAS = path.join(__dirname, "capturas");
 
-// Categorías tal como las lista el SKILL.md (sección "Mercados / Categorías de reclamo").
-// El texto real en pantalla puede venir recortado o con otra tilde: coincide/1 compara
-// normalizado y en ambas direcciones, no exige que sea idéntico.
-const CATEGORIAS = [
-  "No me hostiguen (Cobranzas)",
-  "Incumplimiento de contrato",
-  "Productos financieros",
-  "Telecomunicaciones",
-  "Servicios básicos",
-  "Comercio/Retail",
-  "Automotriz",
-  "Turismo",
-  "Salud",
-  "Educación",
-  "Vivienda",
-  "Otros",
+// Los 6 "mercados" reales de la cuadrícula de categorías, confirmados con el HTML real
+// del portal (no son los 12 que listaba SKILL.md — cosas como "Turismo" o "Educación" no
+// son categoría propia, caen dentro de "Otros" según su propio tooltip). Cada tarjeta es
+// un <a name="linkMercados" data-item-name="...">, así que se clickea por ese atributo
+// exacto — no por el texto visible, que es justo lo que fallaba antes (ver
+// abrirMercado/2 más abajo).
+//
+// palabrasClave es un heurístico de conveniencia para identificar el mercado a partir de
+// una empresa o de una descripción libre (p. ej. "Movistar" o "me hostigan por una
+// deuda"), pensado para elegir rápido qué categoría probar en un experimento — NO es un
+// clasificador certero. Ante un reclamo real, la persona sigue siendo quien confirma la
+// categoría correcta en el portal.
+const MERCADOS = [
+  {
+    dataItemName: "Cobranzas",
+    etiqueta: "No me hostiguen cobranzas",
+    ejemplo:
+      "Ej: cuando le hostigan por una deuda ya pagada, que es de otra persona, que ya fue " +
+      "notificada judicialmente o se encuentra en la Superintendencia de Insolvencia y Reemprendimiento.",
+    palabrasClave: ["cobranza", "cobranzas", "deuda", "hostig", "cobro indebido", "casa de cobranza"],
+  },
+  {
+    dataItemName: "Telecomunicaciones",
+    etiqueta: "Telecomunicaciones",
+    ejemplo: "Ej: telefonía fija, móvil, internet, TV cable, etc.",
+    palabrasClave: [
+      "movistar", "entel", "claro", "vtr", "wom", "gtd", "telefonica", "telefónica",
+      "telefonia", "telefonía", "celular", "movil", "móvil", "internet", "tv cable", "fibra",
+    ],
+  },
+  {
+    dataItemName: "Financieros",
+    etiqueta: "Tarjetas, créditos, seguros, etc.",
+    ejemplo: "Ej: bancos, tarjetas bancarias, cajas de compensación, seguros, etc.",
+    palabrasClave: [
+      "banco", "bancaria", "tarjeta", "credito", "crédito", "seguro", "isapre", "afp",
+      "caja de compensacion", "caja de compensación", "financiera", "prestamo", "préstamo",
+    ],
+  },
+  {
+    dataItemName: "Comercio",
+    etiqueta: "Comercio, tiendas, supermercados",
+    ejemplo: "Ej: grandes tiendas, minimercados, hipermercados, comercio en general.",
+    palabrasClave: [
+      "tienda", "supermercado", "retail", "falabella", "paris", "ripley", "lider", "líder",
+      "jumbo", "hites", "mercado libre", "compra online",
+    ],
+  },
+  {
+    dataItemName: "Servicios básicos",
+    etiqueta: "Servicios básicos",
+    ejemplo: "Ej: empresas de electricidad, agua, gas.",
+    palabrasClave: [
+      "luz", "electricidad", "agua potable", "gas", "enel", "cge", "aguas andinas", "metrogas", "chilquinta",
+    ],
+  },
+  {
+    dataItemName: "Otros",
+    etiqueta: "Otros",
+    ejemplo: "Ej: instituciones de educación, empresas de entretención, turismo, etc.",
+    palabrasClave: [
+      "colegio", "universidad", "educacion", "educación", "turismo", "aerolinea", "aerolínea",
+      "entretencion", "entretención", "hotel", "viaje",
+    ],
+  },
 ];
 
 const log = (msg) => process.stderr.write(`${msg}\n`);
@@ -54,6 +103,34 @@ const coincide = (texto, categoria) => {
   const b = normalizar(categoria);
   return a.length > 0 && b.length > 0 && (a.includes(b) || b.includes(a));
 };
+
+/**
+ * Identifica a qué mercado corresponde una entrada libre: el nombre exacto
+ * (`dataItemName`), la etiqueta visible, o una empresa/descripción suelta ("Movistar",
+ * "me hostigan por una deuda"). Prioriza el match más específico: dataItemName exacto >
+ * etiqueta > cantidad de palabras clave encontradas. Devuelve `null` si no hay ningún
+ * indicio — mejor no adivinar a "Otros" en silencio que elegir mal.
+ */
+function identificarMercado(entrada) {
+  const normalizada = normalizar(entrada);
+  if (!normalizada) return null;
+
+  const porNombreExacto = MERCADOS.find((m) => normalizar(m.dataItemName) === normalizada);
+  if (porNombreExacto) return porNombreExacto;
+
+  const porEtiqueta = MERCADOS.find((m) => coincide(m.etiqueta, entrada) || coincide(m.dataItemName, entrada));
+  if (porEtiqueta) return porEtiqueta;
+
+  const puntajes = MERCADOS.map((m) => ({
+    mercado: m,
+    puntaje: m.palabrasClave.filter((p) => normalizada.includes(normalizar(p))).length,
+  })).filter((p) => p.puntaje > 0);
+
+  if (puntajes.length === 0) return null;
+
+  puntajes.sort((a, b) => b.puntaje - a.puntaje);
+  return puntajes[0].mercado;
+}
 
 const slug = (texto) =>
   normalizar(texto)
@@ -120,16 +197,17 @@ function crearIntentador(registrar) {
 }
 
 /**
- * Abre la tarjeta de una categoría en la cuadrícula. NO reconstruye un selector a partir
- * del texto ya capturado (`clic.texto`): `inventario.js` lo trunca a 80 caracteres, y el
- * texto real de cada tarjeta suma el nombre de la categoría más su descripción de
- * ejemplo — fácil que supere ese límite y quede recortado, con lo que un match EXACTO
- * (`:text-is()`) contra ese texto truncado nunca matchea nada. En cambio se busca por
- * substring (`:has-text()`) usando el nombre corto que ya identificó la tarjeta.
+ * Abre la tarjeta de un mercado en la cuadrícula, clickeando por su atributo
+ * `data-item-name` — exacto y estable, confirmado con el HTML real de la cuadrícula. No
+ * usa el texto visible: ese viene compuesto por el nombre + la descripción de ejemplo, y
+ * `inventario.js` lo trunca a 80 caracteres, así que un match de texto (exacto o por
+ * substring) es innecesariamente frágil comparado con este atributo.
  */
-async function abrirCategoria(page, nombreBuscado, clic) {
-  const selector = `${clic.tag}:has-text(${JSON.stringify(nombreBuscado)})`;
-  await page.locator(selector).first().click({ timeout: ESPERA_CORTA });
+async function abrirMercado(page, mercado) {
+  await page
+    .locator(`a[name="linkMercados"][data-item-name="${mercado.dataItemName}"]`)
+    .first()
+    .click({ timeout: ESPERA_CORTA });
   await page.waitForSelector("textarea", { timeout: ESPERA_CORTA });
   await page.waitForTimeout(1000);
 }
@@ -266,17 +344,18 @@ module.exports = {
   ESPERA_HUMANO,
   ESPERA_CORTA,
   CAPTURAS,
-  CATEGORIAS,
+  MERCADOS,
   log,
   normalizar,
   coincide,
   slug,
+  identificarMercado,
   verificarPantalla,
   capturar,
   volcar,
   crearRegistrador,
   crearIntentador,
-  abrirCategoria,
+  abrirMercado,
   volverACategorias,
   loginYHastaCategorias,
 };

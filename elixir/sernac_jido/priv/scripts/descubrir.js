@@ -10,29 +10,30 @@
 // ClaveÚnica y espera a que vuelvas autenticado. El RUT y la clave los escribís vos,
 // en el navegador real.
 //
-// Después del login, recorre TODAS las categorías de la cuadrícula (o el subconjunto
-// pedido) en una sola sesión: entra a cada una, inventaria su formulario, y vuelve a la
-// cuadrícula para seguir con la próxima. No hace falta que la persona elija una — ya no
+// Después del login, recorre TODOS los mercados de la cuadrícula (o el subconjunto
+// pedido) en una sola sesión: entra a cada uno, inventaria su formulario, y vuelve a la
+// cuadrícula para seguir con el próximo. No hace falta que la persona elija uno — ya no
 // hay una segunda pausa humana.
 //
 // stdout = solo el JSON del resultado (lo consume Sernac.Browser.Bridge)
 // stderr = progreso legible para la persona que está mirando la terminal
 //
 //   node descubrir.js
-//   node descubrir.js "Telecomunicaciones,Salud"   ← limita a esas categorías
+//   node descubrir.js "Telecomunicaciones,Cobranzas"   ← limita a esos mercados
+//   node descubrir.js "Movistar"                       ← también acepta pistas libres
 
 const { chromium } = require("playwright");
 const {
-  CATEGORIAS,
+  MERCADOS,
   CAPTURAS,
   log,
-  coincide,
   slug,
+  identificarMercado,
   verificarPantalla,
   volcar,
   crearRegistrador,
   crearIntentador,
-  abrirCategoria,
+  abrirMercado,
   volverACategorias,
   loginYHastaCategorias,
 } = require("./portal");
@@ -55,50 +56,46 @@ async function main() {
     const llego = await loginYHastaCategorias(page, pantallas, intentar, registrar);
     if (!llego.ok) return llego;
 
-    const filtro = process.argv[2]
+    const pistas = process.argv[2]
       ? process.argv[2].split(",").map((s) => s.trim()).filter(Boolean)
       : null;
 
-    const objetivo = filtro
-      ? CATEGORIAS.filter((cat) => filtro.some((f) => coincide(cat, f)))
-      : CATEGORIAS;
-
-    // Empareja cada categoría objetivo con lo que realmente aparece clickeable en
-    // pantalla: el texto exacto puede venir recortado o con otra tilde (coincide/1
-    // compara normalizado y en ambas direcciones).
-    const aVisitar = objetivo
-      .map((categoria) => ({
-        categoria,
-        clic: llego.categorias.clickeables.find((c) => coincide(c.texto, categoria)),
-      }))
-      .filter((c) => c.clic);
-
-    const sinEncontrar = objetivo.filter((cat) => !aVisitar.some((v) => v.categoria === cat));
-    if (sinEncontrar.length > 0) {
-      log(`  No aparecen en pantalla: ${sinEncontrar.join(", ")}\n`);
+    let aVisitar;
+    if (pistas) {
+      const identificados = pistas.map((pista) => ({ pista, mercado: identificarMercado(pista) }));
+      const sinIdentificar = identificados.filter((i) => !i.mercado);
+      if (sinIdentificar.length > 0) {
+        log(`  No se identificó ningún mercado para: ${sinIdentificar.map((i) => i.pista).join(", ")}\n`);
+      }
+      const nombres = new Set();
+      aVisitar = identificados
+        .filter((i) => i.mercado)
+        .map((i) => i.mercado)
+        .filter((m) => (nombres.has(m.dataItemName) ? false : (nombres.add(m.dataItemName), true)));
+    } else {
+      aVisitar = MERCADOS;
     }
 
-    log(`  Recorriendo ${aVisitar.length} categoría(s)…\n`);
+    log(`  Recorriendo ${aVisitar.length} mercado(s)…\n`);
     pantallas.formularios = {};
 
-    for (const { categoria, clic } of aVisitar) {
-      log(`─ ${categoria} ${"─".repeat(Math.max(0, 60 - categoria.length))}`);
+    for (const mercado of aVisitar) {
+      const nombre = mercado.etiqueta;
+      log(`─ ${nombre} ${"─".repeat(Math.max(0, 60 - nombre.length))}`);
 
-      const abrio = await intentar(page, `abrir "${categoria}"`, () =>
-        abrirCategoria(page, categoria, clic)
-      );
+      const abrio = await intentar(page, `abrir "${nombre}"`, () => abrirMercado(page, mercado));
 
       if (abrio) {
-        pantallas.formularios[categoria] = await volcar(page, `05-formulario-${slug(categoria)}`);
-        log(`    ${pantallas.formularios[categoria].campos.length} campos encontrados\n`);
+        pantallas.formularios[nombre] = await volcar(page, `05-formulario-${slug(nombre)}`);
+        log(`    ${pantallas.formularios[nombre].campos.length} campos encontrados\n`);
       } else {
-        pantallas.formularios[categoria] = await volcar(page, `05-sin-formulario-${slug(categoria)}`);
+        pantallas.formularios[nombre] = await volcar(page, `05-sin-formulario-${slug(nombre)}`);
       }
 
-      const volvio = await intentar(page, `volver a categorías desde "${categoria}"`, () =>
+      const volvio = await intentar(page, `volver a categorías desde "${nombre}"`, () =>
         volverACategorias(
           page,
-          aVisitar.map((v) => v.clic.texto)
+          aVisitar.map((m) => m.etiqueta)
         )
       );
 

@@ -13,23 +13,25 @@
 // este experimento.
 //
 //   node fill_form.js "Telecomunicaciones"
+//   node fill_form.js "Movistar"              ← también acepta una empresa o descripción libre
 //
-// Requiere el nombre de UNA categoría (tal como aparece en SKILL.md o un fragmento que
-// matchee); no recorre todas como descubrir.js, porque llenar de prueba varias
-// categorías en la misma sesión no aporta más señal sobre detección de bot.
+// Requiere UNA pista de mercado (el nombre exacto, la etiqueta visible, o algo como una
+// empresa/descripción — ver identificarMercado en portal.js); no recorre todos como
+// descubrir.js, porque llenar de prueba varios mercados en la misma sesión no aporta más
+// señal sobre detección de bot.
 
 const { chromium } = require("playwright");
 const {
-  CATEGORIAS,
+  MERCADOS,
   CAPTURAS,
   log,
-  coincide,
   slug,
+  identificarMercado,
   verificarPantalla,
   volcar,
   crearRegistrador,
   crearIntentador,
-  abrirCategoria,
+  abrirMercado,
   loginYHastaCategorias,
 } = require("./portal");
 
@@ -157,12 +159,23 @@ async function main() {
   const sinPantalla = verificarPantalla();
   if (sinPantalla) return sinPantalla;
 
-  const nombreCategoria = process.argv[2];
-  if (!nombreCategoria) {
+  const pista = process.argv[2];
+  if (!pista) {
     return {
       ok: false,
-      motivo: "falta el nombre de la categoría",
-      detalle: `Uso: node fill_form.js "<categoría>". Categorías conocidas: ${CATEGORIAS.join(", ")}`,
+      motivo: "falta una pista de mercado",
+      detalle:
+        `Uso: node fill_form.js "<mercado o empresa>". Mercados conocidos: ` +
+        MERCADOS.map((m) => m.etiqueta).join(", "),
+    };
+  }
+
+  const mercado = identificarMercado(pista);
+  if (!mercado) {
+    return {
+      ok: false,
+      motivo: `no se identificó ningún mercado para "${pista}"`,
+      detalle: `Mercados conocidos: ${MERCADOS.map((m) => m.etiqueta).join(", ")}`,
     };
   }
 
@@ -176,24 +189,14 @@ async function main() {
     const llego = await loginYHastaCategorias(page, pantallas, intentar, registrar);
     if (!llego.ok) return llego;
 
-    const clic = llego.categorias.clickeables.find((c) => coincide(c.texto, nombreCategoria));
-    if (!clic) {
-      return {
-        ok: false,
-        motivo: `no aparece en pantalla ninguna categoría que matchee "${nombreCategoria}"`,
-      };
-    }
-
-    const abrio = await intentar(page, `abrir "${clic.texto}"`, () =>
-      abrirCategoria(page, nombreCategoria, clic)
-    );
+    const abrio = await intentar(page, `abrir "${mercado.etiqueta}"`, () => abrirMercado(page, mercado));
 
     if (!abrio) {
-      pantallas.formulario = await volcar(page, `06-sin-formulario-${slug(clic.texto)}`);
-      return { ok: false, motivo: "no se pudo abrir el formulario de la categoría" };
+      pantallas.formulario = await volcar(page, `06-sin-formulario-${slug(mercado.etiqueta)}`);
+      return { ok: false, motivo: "no se pudo abrir el formulario del mercado" };
     }
 
-    pantallas.formulario_antes = await volcar(page, `06-antes-${slug(clic.texto)}`);
+    pantallas.formulario_antes = await volcar(page, `06-antes-${slug(mercado.etiqueta)}`);
     log(`\n  Formulario: ${pantallas.formulario_antes.campos.length} campos encontrados\n`);
 
     log("─".repeat(68));
@@ -205,7 +208,7 @@ async function main() {
     log(`  Campos llenados: ${tocados.length} · saltados: ${saltados.length}\n`);
 
     await page.waitForTimeout(1500);
-    pantallas.formulario_despues = await volcar(page, `07-despues-${slug(clic.texto)}`);
+    pantallas.formulario_despues = await volcar(page, `07-despues-${slug(mercado.etiqueta)}`);
 
     const senales = await observarSenales(page);
     registrar("observación de señales de bot-detection", "ok", senales);

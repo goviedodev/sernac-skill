@@ -6,7 +6,8 @@ defmodule Mix.Tasks.Sernac.Descubrir do
   pantalla, para poder escribir el llenado del formulario con selectores verificados.
 
       mix sernac.descubrir
-      mix sernac.descubrir --solo "Telecomunicaciones,Salud"
+      mix sernac.descubrir --solo "Telecomunicaciones,Cobranzas"
+      mix sernac.descubrir --solo "Movistar"
 
   Hace falta porque el `SKILL.md` marca los selectores del formulario como *"observados
   visualmente, no se verificaron los name/ID exactos"*. Automatizar sobre esos selectores
