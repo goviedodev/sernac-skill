@@ -1,13 +1,14 @@
 ---
 name: sernac-reclamo
 description: >
-  Automatiza Reclamos/Consultas ante el SERNAC (Chile). Úsala cuando el usuario
-  mencione: SERNAC, reclamo Chile, queja consumidor, Consulta SERNAC, ClaveÚnica,
-  o frases como "quiero demandar a [empresa]", "me estafaron", "publicidad
-  engañosa", "producto defectuoso", "garantía", "cobro indebido" en contexto
-  chileno. Cubre: navegación al portal, login con ClaveÚnica o Clave SERNAC,
-  llenado y envío del formulario. También con "necesito hablar con un humano"
-  en SERNAC ("800 700 100").
+  Automatiza la presentación de Reclamos ante el SERNAC (Chile). Úsala cuando el
+  usuario mencione: SERNAC, reclamo Chile, queja consumidor, Consulta SERNAC,
+  ClaveÚnica, o frases como "quiero demandar a [empresa]", "me estafaron",
+  "publicidad engañosa", "producto defectuoso", "garantía", "cobro indebido" en
+  contexto chileno. Cubre: navegación al portal, login con ClaveÚnica o Clave
+  SERNAC, llenado y envío del formulario de Reclamo. Para Consultas o atención
+  humana, deriva al teléfono nacional gratuito "800 700 100". (El flujo
+  automatizado por ahora cubre SOLO Reclamos.)
 compatibility:
   requires:
     - chrome
@@ -26,12 +27,12 @@ Sigue esta secuencia. **NO saltes pasos ni pidas todo de una vez:**
 5. **Confirma los datos generales** con el usuario
 6. **Pide credenciales**: RUT y clave ClaveÚnica
 7. **Abre navegador** → navega a la URL del reclamo directo
-7. **Haz clic en "Ingresa"** → Portal del Consumidor → **Click `#btnClaveUnica`**
-8. **Ingresa RUT y contraseña** en ClaveÚnica → Submit
-9. **Dashboard**: click **"Reclamo"** → **"Ingresar"** → **"Acepto y continuar"**
-10. **Selecciona categoría** según el problema del usuario
-11. **Completa formulario guiando al usuario** en cada campo
-12. **Click "Enviar"** y confirma con el usuario
+8. **Haz clic en "Ingresa"** → Portal del Consumidor → **Click `#btnClaveUnica`**
+9. **Ingresa RUT y contraseña** en ClaveÚnica → Submit
+10. **Dashboard**: click **"Reclamo"** → **"Ingresar"** → **"Acepto y continuar"**
+11. **Selecciona categoría** según el problema del usuario
+12. **Completa formulario guiando al usuario** en cada campo
+13. **Click "Enviar"** y confirma con el usuario
 
 > ⚠️ Si ClaveÚnica pide 2FA (código SMS), pídeselo al usuario.
 
@@ -169,7 +170,7 @@ Solo cuando el usuario confirme TODO, empieza la automatización.
 
 ---
 
-### PASO 4: Guiar durante el formulario
+### PASO 5: Guiar durante el formulario
 
 Mientras llenas el formulario en el navegador, EXPLICA al usuario lo que estás haciendo en cada paso:
 
@@ -184,8 +185,6 @@ Mientras llenas el formulario en el navegador, EXPLICA al usuario lo que estás 
 ---
 
 > ⚠️ **Regla de oro**: No automatices nada sin antes HABERLO CONVERSADO con el usuario. El reclamo es una gestión legal, los datos deben ser veraces y aprobados por el usuario.
-
----
 
 ---
 
@@ -549,6 +548,6 @@ sernac-reclamo-skill/                     ← Nombre del repo en GitHub
 
 ---
 
-> **Versión**: 1.0.1 | **Actualización**: Julio 2026 | **Mantenedor**: Comunidad Open Source
+> **Versión**: 1.1.0 | **Actualización**: Julio 2026 | **Mantenedor**: Comunidad Open Source
 >
 > _Para actualizar: visita sernac.cl y verifica que los pasos y selectores sigan funcionando._
