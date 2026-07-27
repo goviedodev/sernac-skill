@@ -1,0 +1,11 @@
+{
+  "timestamp": "2026-07-27T21:09:27.439Z",
+  "projectRoot": "/home/goviedo/proyectos/sernac-skill/elixir/sernac_jido",
+  "structure": {
+    "hasPackageJson": false,
+    "hasTsConfig": false,
+    "hasClaudeConfig": false,
+    "hasClaudeFlow": true
+  },
+  "scannedAt": 1785186567439
+}

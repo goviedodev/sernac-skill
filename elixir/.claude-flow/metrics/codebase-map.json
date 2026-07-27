@@ -1,0 +1,11 @@
+{
+  "timestamp": "2026-07-26T16:16:47.436Z",
+  "projectRoot": "/home/goviedo/proyectos/sernac-skill/elixir",
+  "structure": {
+    "hasPackageJson": false,
+    "hasTsConfig": false,
+    "hasClaudeConfig": false,
+    "hasClaudeFlow": true
+  },
+  "scannedAt": 1785082607436
+}

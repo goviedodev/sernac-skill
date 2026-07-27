@@ -1,0 +1,16 @@
+{
+  "timestamp": "2026-07-27T21:11:39.932Z",
+  "distillationEnabled": true,
+  "patternsConsolidated": 0,
+  "memoryCleaned": 0,
+  "duplicatesRemoved": 0,
+  "episodes": 0,
+  "patternEmbeddings": 0,
+  "causalEdges": 0,
+  "promoted": 0,
+  "byProvenance": {},
+  "namespaces": [],
+  "dryRun": false,
+  "corrupt": false,
+  "skipped": "error: Cannot find module '/home/goviedo/.npm/_npx/76ea47b75ede528c/node_modules/bindings/bindings.js'. Please verify that the package.json has a valid \"main\" entry"
+}
