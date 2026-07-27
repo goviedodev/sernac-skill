@@ -3,6 +3,15 @@
 > Copia y pega esto como instrucción inicial para un agente de código (Claude Code, Cline, etc.)
 > para que empiece a construir el proyecto desde cero.
 
+> **Estado (Julio 2026)**: este prompt ya se ejecutó — `elixir/sernac_jido/` tiene el flujo
+> completo implementado y probado (49 tests), incluido el LLM (Gemini) y la persistencia del
+> folio. Los pasos 6-9 de abajo (`login_claveunica`, `navigate_reclamo`, `fill_form`, `submit`)
+> **se descartaron**: automatizar el envío del formulario exigiría que la app reciba la
+> ClaveÚnica de la persona, su identidad digital nacional, y en celular ni siquiera es posible.
+> Se reemplazaron por un paso manual — la persona presenta el reclamo ella misma y pega el
+> folio de vuelta. Ver `elixir/ARCHITECTURE.md` para el diseño real y actualizado; lo que sigue
+> queda como registro del plan original, no como la fuente de verdad.
+
 ---
 
 ## Instrucción para el agente

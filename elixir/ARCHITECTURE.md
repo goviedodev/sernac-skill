@@ -118,49 +118,53 @@ request/response síncrono (`AgentServer.call/3`). El Agent simplemente queda "p
 
 ## 🧠 Mapeo SERNAC → Jido Actions
 
-> Esto describe el flujo **completo objetivo** (Días 2-4). Lo que ya está implementado y
-> probado end-to-end en `elixir/sernac_jido/` es una versión simplificada sin LLM ni browser
-> automation todavía: `esperando_relato → esperando_aprobacion → listo`, ver
-> `Sernac.Agents.ReclamoAgent` y `Sernac.Actions.{RecibirRelato,Aprobar,Rechazar,Reiniciar}`.
+> Todo lo que sigue ya está implementado y probado end-to-end en `elixir/sernac_jido/`,
+> incluido el LLM (vía Gemini) y la persistencia del folio:
+> `esperando_relato → [pidiendo_dato] → esperando_aprobacion → para_presentar → listo`, ver
+> `Sernac.Agents.ReclamoAgent` y `Sernac.Actions.{RecibirRelato,ResponderDato,Aprobar,
+> Rechazar,RegistrarFolio,Reiniciar}`. Lo único del plan original que no se construyó es la
+> automatización de browser (`login_claveunica`/`navigate_reclamo`/`fill_form`/`submit`) — se
+> reemplazó por el paso manual `para_presentar`, ver el diagrama de arriba y "Browser
+> Automation Bridge".
 
-### Flujo completo como máquina de estados
+### Flujo real como máquina de estados (`step` del Agent)
 
 ```
-[start]
+[esperando_relato] ← pregunta al usuario qué pasó
+   │                   (LLM extrae datos del relato — Sernac.Actions.RecibirRelato)
    │
-   ▼
-[collect_problem] ← pregunta al usuario qué pasó
-   │                   (usa LLM para extraer datos del relato)
-   ▼
-[extract_data] ← si faltan datos, pregunta uno por uno
-   │               (usa LLM para decidir qué falta)
-   ▼
-[draft_text] ← redacta el texto formal del reclamo
-   │             (usa LLM con contexto)
-   ▼
-[present_for_approval] ← MUESTRA al usuario, ESPERA respuesta
-   │                       (PubSub → LiveView → receive)
-   │  ┌── si rechaza o pide cambios ──→ vuelve a draft_text
-   ▼  └── si aprueba ──→ continúa
-[confirm_data] ← resumen final, pide RUT y clave
-   │
-   ▼
-[login_claveunica] ← ejecuta browser automation
-   │
-   ▼
-[navigate_reclamo] ← navega portal SERNAC
-   │
-   ▼
-[fill_form] ← completa el formulario
-   │
-   ▼
-[submit] ← envía y captura folio
-   │
-   ▼
-[show_result] ← muestra folio al usuario
-   │
-   [done]
+   ├── falta un dato obligatorio ──→ [pidiendo_dato] ← pregunta ese dato puntual
+   │                                     │  (Sernac.Actions.ResponderDato, vuelve a
+   │                                     │   RecibirRelato.avanzar/1 hasta que no falte nada)
+   │                                     └────────────┐
+   │                                                  ▼
+   └── están todos los datos ────→ [esperando_aprobacion] ← MUESTRA el borrador
+                                        │  (LLM redacta el texto — Sernac.Actions.RecibirRelato)
+                                        │
+                                        ├── rechaza / pide cambios ──→ vuelve a [esperando_relato]
+                                        │
+                                        └── aprueba (Sernac.Actions.Aprobar) ──▼
+                                                                      [para_presentar]
+                                            La persona copia el texto y lo presenta ELLA MISMA
+                                            en el portal SERNAC con su propia ClaveÚnica, y
+                                            vuelve con el folio que le dieron.
+                                                                            │
+                                            (Sernac.Actions.RegistrarFolio) │
+                                                                            ▼
+                                                                        [listo]
+                                            Folio persistido en Postgres vía Ash. "reiniciar"
+                                            vuelve a [esperando_relato].
 ```
+
+**Por qué no hay `login_claveunica` / `navigate_reclamo` / `fill_form` / `submit` /
+`show_result`**: el plan original (ver `elixir/START_PROMPT.md`, Día 4) automatizaba con
+Playwright hasta el envío del formulario. Se descartó: en celular —el caso más común— no hay
+forma de automatizar un navegador, y en un servidor la automatización exigiría recibir la
+ClaveÚnica de la persona, que es su identidad digital nacional. La aplicación **nunca** ve esa
+clave. En su lugar, el paso `para_presentar` le da a la persona el texto listo para copiar y el
+enlace al portal; ella presenta el reclamo con su propia sesión y pega el folio de vuelta para
+que quede guardado (`Sernac.Actions.RegistrarFolio`; ver "Browser Automation Bridge" más abajo
+para qué queda de la automatización).
 
 ### Cada paso como una Action de Jido
 
@@ -288,16 +292,30 @@ defmodule Sernac.Actions.Aprobar do
   use Jido.Action, name: "aprobar"
 
   # Este Action corre recién cuando el LiveView manda el signal "aprobar",
-  # en su propio call/3 — no hay nada esperando entre medio.
+  # en su propio call/3 — no hay nada esperando entre medio. No inventa ni persiste
+  # ningún folio: la persona todavía tiene que presentar el reclamo ella misma.
   def run(_params, _context) do
-    folio = generar_folio()
+    {:ok, %{step: :para_presentar}}
+  end
+end
+```
 
+El folio real llega recién cuando la persona vuelve del portal y lo pega, en un signal
+`"registrar_folio"` aparte — ahí sí se persiste con Ash:
+
+```elixir
+defmodule Sernac.Actions.RegistrarFolio do
+  use Jido.Action,
+    name: "registrar_folio",
+    schema: [folio: [type: :string, required: true]]
+
+  def run(%{folio: folio}, _context) do
     Sernac.Reclamos.Reclamo
     |> Ash.Changeset.for_create(:registrar, %{folio: folio})
     |> Ash.create()
     |> case do
       {:ok, reclamo} -> {:ok, %{step: :listo, folio: reclamo.folio}}
-      {:error, error} -> {:error, error}
+      {:error, %Ash.Error.Invalid{}} -> {:ok, %{step: :para_presentar, error_folio: "..."}}
     end
   end
 end
@@ -364,20 +382,28 @@ según el `step` actual. El "Decider" no vive dentro del Agent: vive en el calle
 defmodule Sernac.Agents.ReclamoAgent do
   use Jido.Agent,
     name: "reclamo_agent",
-    description: "Conversación de aprobación de un reclamo SERNAC",
+    description: "Conversación de recolección + aprobación de un reclamo SERNAC",
     schema: [
       step: [type: :atom, default: :esperando_relato],
+      datos: [type: :map, default: %{}],
+      campo_pendiente: [type: :string, default: ""],
       texto: [type: :string, default: ""],
-      folio: [type: :string, default: ""]
+      folio: [type: :string, default: ""],
+      error_folio: [type: :string, default: ""]
     ],
     signal_routes: [
       {"enviar_relato", Sernac.Actions.RecibirRelato},
+      {"responder_dato", Sernac.Actions.ResponderDato},
       {"aprobar", Sernac.Actions.Aprobar},
       {"rechazar", Sernac.Actions.Rechazar},
+      {"registrar_folio", Sernac.Actions.RegistrarFolio},
       {"reiniciar", Sernac.Actions.Reiniciar}
     ]
 end
 ```
+
+(Este es el `Sernac.Agents.ReclamoAgent` real, sin simplificar — ver
+`lib/sernac/agents/reclamo_agent.ex`.)
 
 Un signal solo tiene efecto si el Agent está en el `step` correcto: por ejemplo mandar
 `"aprobar"` estando en `:esperando_relato` corre igual la Action (el routing es por tipo de
@@ -472,6 +498,11 @@ defmodule SernacWeb.ReclamoLive do
 end
 ```
 
+> Sketch simplificado: el `ReclamoLive` real agrega handlers para `"responder_dato"`,
+> `"registrar_folio"` y `"reiniciar"`, más el historial de mensajes del chat y un timeout
+> más largo en `AgentServer.call/3` (las llamadas a Gemini pueden tardar más que el default
+> de 5s) — ver `lib/sernac_jido_web/live/reclamo_live.ex` para la versión completa.
+
 No hace falta PubSub para este ciclo: cada clic del usuario es un `handle_event` que llama
 `AgentServer.call/3` **síncronamente** y obtiene el estado actualizado en la misma respuesta —
 el "esperar" es simplemente que el Agent no recibe ningún signal hasta el próximo clic, no un
@@ -480,9 +511,11 @@ proceso bloqueado en `receive`.
 ### Cuándo sí usar Directives + PubSub
 
 Esto deja de alcanzar cuando una Action necesita avisarle al LiveView **sin que este se lo haya
-pedido en la misma request** — el caso real es Día 4 (browser automation): `submit` puede
-tardar 10-20s navegando el portal SERNAC, y no queremos bloquear el proceso del LiveView todo
-ese tiempo con un `AgentServer.call` síncrono. Ahí el patrón correcto es:
+pedido en la misma request**. No hay ningún paso así en el flujo actual (todo es
+`AgentServer.call/3` síncrono), pero sería el patrón si algún día se automatizara algo lento en
+segundo plano — p. ej. el `submit` del plan original habría tardado 10-20s navegando el
+portal SERNAC, demasiado para bloquear el LiveView con un `AgentServer.call` síncrono. Ahí el
+patrón correcto sería:
 
 1. El LiveView manda el signal con `AgentServer.cast/2` (asíncrono, no espera respuesta)
 2. La Action arranca el trabajo largo (p. ej. bajo un `Task.Supervisor`, o vía
@@ -499,17 +532,26 @@ documento, sin bloquear ningún proceso ni arriesgar timeouts/zombies.
 
 ## 🖥️ Browser Automation Bridge
 
-Puente con Node.js/Playwright para la navegación del portal SERNAC.
+> **Estado actual**: el flujo de la app (`para_presentar`, ver más arriba) **no llama a este
+> puente**. La persona presenta el reclamo ella misma en su propio navegador; la app solo le
+> da el texto para copiar y un link. Lo que sigue es tooling de descubrimiento que quedó
+> implementado por si más adelante se retoma la automatización del llenado — hoy es opcional,
+> no bloquea nada del flujo actual.
+
+Puente con Node.js/Playwright para inspeccionar la estructura real del portal SERNAC.
 
 ```
 priv/scripts/
 ├── package.json
 ├── inventario.js           ← extrae la estructura de una pantalla (implementado)
 ├── descubrir.js            ← recorre el portal y anota selectores reales (implementado)
-├── inventariar_archivo.js  ← aplica el inventario a una página local (implementado)
-├── fill_form.js            ← pendiente: requiere los selectores del descubrimiento
-└── submit_reclamo.js       ← pendiente: requiere los selectores del descubrimiento
+└── inventariar_archivo.js  ← aplica el inventario a una página local (implementado)
 ```
+
+No hay `fill_form.js` ni `submit_reclamo.js`: automatizar el llenado y envío del formulario
+es justamente lo que se descartó (ver el diagrama de estados más arriba). `descubrir.js` se
+conserva porque documenta selectores reales del portal — útil como referencia aunque nadie
+los use para automatizar todavía.
 
 ### Por qué primero descubrir y no automatizar directo
 
@@ -521,21 +563,25 @@ El `SKILL.md` tiene **verificados** los pasos hasta la pantalla de categorías
 
 Automatizar sobre selectores tentativos, en un portal del Estado y con la identidad real
 de la persona, produce código que parece completo y no funciona. Por eso `descubrir.js`
-recorre lo verificado y **vuelca la estructura real** de cada pantalla; recién con esa
-salida se escriben `fill_form.js` y `submit_reclamo.js`.
+recorre lo verificado y **vuelca la estructura real** de cada pantalla, en vez de adivinar.
 
     mix sernac.descubrir
 
 Deja el detalle en `priv/scripts/descubrimiento.json` y capturas en
 `priv/scripts/capturas/` (ambos ignorados por git: pueden contener datos personales de
-la sesión).
+la sesión). Necesita un navegador visible (`headless: false`, porque la persona tiene que
+escribir su RUT y clave en pantalla) — si se corre en una máquina sin `$DISPLAY` (headless,
+por SSH sin reenvío de X, CI), el comando lo explica y da alternativas en vez de fallar en
+silencio (ver `Mix.Tasks.Sernac.Descubrir.sin_pantalla/1`).
 
 ### Credenciales: la aplicación nunca las ve
 
 `descubrir.js` avanza hasta la pantalla de ClaveÚnica y **se detiene**. El RUT y la clave
 los escribe la persona en el navegador real; lo mismo el captcha y el 2FA si aparecen. El
 script solo espera a que la URL vuelva a `sernac.cl` para seguir. Así las credenciales no
-pasan por el estado del Agent, ni por un Signal, ni por argv, ni por los logs.
+pasan por el estado del Agent, ni por un Signal, ni por argv, ni por los logs. Es el mismo
+principio que llevó a descartar la automatización del llenado/envío: la aplicación nunca
+maneja la ClaveÚnica de nadie.
 
 ### Conversación entre Elixir y los scripts
 
@@ -552,10 +598,6 @@ Un script que falla igual emite JSON con lo que sí alcanzó a descubrir; el Bri
 conserva en `{:error, {:script_fallo, codigo, cuerpo}}` en vez de descartarlo. En un
 descubrimiento, **las fallas también son datos**: si un selector verificado dejó de
 funcionar, el inventario de esa pantalla dice con qué reemplazarlo.
-
-> Cuando esto se conecte al flujo web, no llamarlo con `AgentServer.call/3` desde el
-> LiveView: la sesión puede durar minutos. Va con `AgentServer.cast/2` + `Directive.Emit`
-> a PubSub — ver "Cuándo sí usar Directives + PubSub" más arriba.
 
 ---
 
@@ -578,11 +620,10 @@ elixir/sernac_jido/
 │   │   ├── actions/
 │   │   │   ├── recibir_relato.ex   ← implementado: extrae datos con LLM y redacta (o pide el próximo dato)
 │   │   │   ├── responder_dato.ex   ← implementado: guarda la respuesta a un dato puntual
-│   │   │   ├── aprobar.ex          ← implementado (versión sin browser de submit/show_result)
+│   │   │   ├── aprobar.ex          ← implementado: marca step: :para_presentar, no persiste nada
 │   │   │   ├── rechazar.ex         ← implementado
 │   │   │   ├── reiniciar.ex        ← implementado
-│   │   │   ├── fill_form.ex        ← pendiente: espera los selectores del descubrimiento
-│   │   │   └── submit.ex           ← pendiente: espera los selectores del descubrimiento
+│   │   │   └── registrar_folio.ex  ← implementado: persiste el folio que la persona pega manualmente
 │   │   ├── agents/
 │   │   │   └── reclamo_agent.ex    ← implementado (use Jido.Agent + signal_routes)
 │   │   ├── browser/
@@ -621,22 +662,27 @@ elixir/sernac_jido/
 ```
 
 > `confirm_data.ex` (el paso 5 del plan original: "resumen final, pide RUT y clave") no se
-> implementó como Action separada: las credenciales ya no las pide la aplicación, y el
-> resumen de los datos estructurados se muestra junto al borrador en la misma pantalla de
-> aprobación (`resumen_datos/1` en `ReclamoLive`). Un paso aparte habría agregado un clic
-> sin agregar información.
+> implementó como Action separada: las credenciales nunca las pide la aplicación —se escriben
+> directamente en el portal real de SERNAC—, y el resumen de los datos estructurados se
+> muestra junto al borrador en la misma pantalla de aprobación (`resumen_datos/1` en
+> `ReclamoLive`). Un paso aparte habría agregado un clic sin agregar información.
+>
+> Tampoco existen `login_claveunica.ex`, `navigate_reclamo.ex`, `fill_form.ex`, `submit.ex` ni
+> `show_result.ex` del plan original: esa automatización de browser se descartó a favor del
+> paso manual `para_presentar` + `registrar_folio.ex` (ver el diagrama de estados y "Browser
+> Automation Bridge" más arriba).
 
 No hay `workflows/`: no hace falta un módulo `Workflow` separado a este tamaño — el "workflow"
-es simplemente la lista de `signal_routes` declarada en el propio Agent. Tampoco hay
-`browser/bridge.ex` todavía (Día 4).
+es simplemente la lista de `signal_routes` declarada en el propio Agent.
 
 ---
 
 ## 🗄️ Persistencia: Ash Framework + Postgres (Docker)
 
-Por ahora el único dato que necesitamos persistir es el **número de folio/ticket** que SERNAC
-entrega al confirmar el envío del reclamo (ver Action `submit` / `show_result` más abajo). Todo
-lo demás (RUT, clave, texto del reclamo en borrador) vive solo en el estado transitorio del
+Por ahora el único dato que necesitamos persistir es el **número de folio/ticket** que SERNAC le
+entrega a la persona al presentar el reclamo, y que ella pega de vuelta (ver Action
+`registrar_folio` más abajo). Todo lo demás (RUT, clave, texto del reclamo en borrador) vive
+solo en el estado transitorio del
 Agent y **no se guarda en base de datos**.
 
 ### Postgres vía Docker
@@ -729,26 +775,32 @@ end
 
 ### Dónde se guarda el folio en el flujo
 
-En el flujo completo (Día 4), el Action `show_result` recibe el folio devuelto por `submit` y
-lo persiste con Ash antes de mostrárselo al usuario. Ya implementado (versión simplificada, sin
-browser automation todavía) en `Sernac.Actions.Aprobar` — genera un folio simulado
-(`"SIM-" <> ...`) en vez de recibirlo del portal SERNAC, pero la persistencia es la misma:
+El Action `Sernac.Actions.RegistrarFolio` recibe el folio que la persona pegó de vuelta —lo
+que le entregó el portal SERNAC al presentarlo ella misma— y lo persiste con Ash antes de
+mostrarlo. Implementado, con normalización básica y manejo de folio repetido (ver
+`lib/sernac/actions/registrar_folio.ex`):
 
 ```elixir
-defmodule Sernac.Actions.ShowResult do
+defmodule Sernac.Actions.RegistrarFolio do
   use Jido.Action,
-    name: "show_result",
-    schema: [
-      folio: [type: :string, required: true]
-    ]
+    name: "registrar_folio",
+    schema: [folio: [type: :string, required: true]]
 
   def run(%{folio: folio}, _context) do
+    case normalizar(folio) do
+      {:ok, folio} -> persistir(folio)
+      {:error, motivo} -> {:ok, %{step: :para_presentar, error_folio: motivo}}
+    end
+  end
+
+  defp persistir(folio) do
     Sernac.Reclamos.Reclamo
     |> Ash.Changeset.for_create(:registrar, %{folio: folio})
     |> Ash.create()
     |> case do
-      {:ok, _reclamo} -> {:ok, %{folio: folio, guardado: true}}
-      {:error, error} -> {:error, error}
+      {:ok, reclamo} -> {:ok, %{step: :listo, folio: reclamo.folio, error_folio: nil}}
+      {:error, %Ash.Error.Invalid{}} ->
+        {:ok, %{step: :para_presentar, error_folio: "Ese folio ya estaba registrado."}}
     end
   end
 end
@@ -759,7 +811,9 @@ end
 ## 🔐 Seguridad
 
 - **NUNCA guardar RUT o contraseñas en estado persistente del Agent**
-- Las credenciales de ClaveÚnica se piden en el Action `confirm_data` y se pasan directamente al script de browser, sin almacenarlas
+- Las credenciales de ClaveÚnica nunca las pide ni las ve la aplicación: la persona las
+  escribe directamente en el portal real de SERNAC, en su propio navegador, en el paso
+  `para_presentar`
 - El Agent state solo guarda datos del reclamo (empresa, descripción, etc.) en memoria, no en Postgres
 - **La única persistencia en base de datos es el folio/ticket de SERNAC** (`Sernac.Reclamos.Reclamo`) — nada de RUT, clave, ni texto del reclamo se escribe en la tabla
 - Credenciales de Postgres (`sernac-skill`) fuera del repo, vía `.env` / variables de entorno
@@ -846,19 +900,26 @@ defmodule SernacWeb.ReclamoLiveTest do
     for {_id, pid} <- Sernac.Jido.list_agents(),
         do: Ecto.Adapters.SQL.Sandbox.allow(Sernac.Repo, self(), pid)
 
-    html = view |> element("button", "Aprobar y enviar") |> render_click()
-    assert html =~ "Reclamo registrado"
+    view |> element("button", "Aprobar texto") |> render_click()
+
+    html = view |> form("form", %{"folio" => "R2026W11298159"}) |> render_submit()
+    assert html =~ "Folio guardado"
   end
 end
 ```
 
 ---
 
-> **Versión**: 1.2.0 | **Basado en**: skill sernac-reclamo v1.1.0 | **Julio 2026**
+> **Versión**: 1.3.0 | **Basado en**: skill sernac-reclamo v1.1.0 | **Julio 2026**
 > Cambios en 1.1.0: persistencia del folio SERNAC con Ash Framework + Postgres (Docker, contenedor `sernac-skill`)
 > Cambios en 1.2.0: corregida toda la documentación de Jido para reflejar la API real de
 > `jido ~> 2.3` (`Agent`/`cmd/2`, `Action`, `Signal`, `Directive`, `AgentServer`,
 > `signal_routes`) en vez del diseño especulativo original (`Workflow`, `handle_directive/2`,
-> `receive` bloqueante). Implementación mínima funcionando end-to-end en `elixir/sernac_jido/`
-> (Días 1-3 parciales): persistencia, Agent + Actions + LiveView de chat sin LLM ni browser
-> automation todavía (Días 2 y 4 pendientes).
+> `receive` bloqueante).
+> Cambios en 1.3.0: flujo completo funcionando end-to-end en `elixir/sernac_jido/` (49 tests),
+> incluida la extracción/redacción con LLM real (Gemini vía `req_llm`) y la persistencia del
+> folio. Se descartó la automatización de browser para login/llenado/envío del formulario
+> (Días 4-5 del plan original) a favor de un paso manual: la persona presenta el reclamo en
+> su propio navegador con su propia ClaveÚnica y pega el folio de vuelta
+> (`Sernac.Actions.RegistrarFolio`). `descubrir.js`/`Sernac.Browser.Bridge` quedan como
+> tooling opcional de descubrimiento, no forman parte del flujo activo.

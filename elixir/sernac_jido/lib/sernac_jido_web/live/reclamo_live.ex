@@ -1,8 +1,10 @@
 defmodule SernacWeb.ReclamoLive do
   @moduledoc """
   Conversación que recolecta los datos del reclamo (con LLM vía `Sernac.LLM`), redacta el
-  texto y lo deja pendiente de aprobación (ver `Sernac.Agents.ReclamoAgent`). Sin browser
-  automation todavía (Día 4): al aprobar, el folio se simula.
+  texto y lo deja pendiente de aprobación (ver `Sernac.Agents.ReclamoAgent`). No hay
+  automatización del portal: al aprobar, se le entrega a la persona el texto para copiar
+  y el enlace al portal, y vuelve a pegar acá el folio real que le dio SERNAC (ver
+  `Sernac.Actions.RegistrarFolio`).
 
   El historial de mensajes vive solo acá, en los assigns del LiveView: es presentación,
   no estado del reclamo. El Agent sigue siendo la única fuente de verdad del `step` y de
