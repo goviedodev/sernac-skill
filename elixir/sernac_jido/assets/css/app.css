@@ -1,0 +1,133 @@
+/* See the Tailwind configuration guide for advanced usage
+   https://tailwindcss.com/docs/configuration */
+
+@import "tailwindcss" source(none);
+@import "phoenix-colocated/sernac_jido/colocated.css";
+@source "../css";
+@source "../js";
+@source "../../lib/sernac_jido_web";
+/* Required for Tailwind to automatically pick up changes in colocated CSS files in dev */
+@source "../../_build/dev/phoenix-colocated/sernac_jido/*/";
+
+/* A Tailwind plugin that makes "hero-#{ICON}" classes available.
+   The heroicons installation itself is managed by your mix.exs */
+@plugin "../vendor/heroicons";
+
+/* daisyUI Tailwind Plugin.
+   Además de los dos temas propios de la marca (definidos más abajo: "light" y "dark"),
+   habilitamos temas de daisyUI listos para usar. Los nombres legibles que ve el usuario
+   ("Noche", "Corporativo", ...) viven en @themes de SernacWeb.Layouts. */
+@plugin "daisyui/packages/bundle/daisyui" {
+  themes: night, corporate, nord, sunset, winter, dim;
+}
+
+/* Temas propios de la aplicación.
+   Paleta pensada para un servicio de defensa del consumidor: verde azulado (confianza,
+   institucional) con un ámbar cálido de acento (cercanía), esquinas suaves y bordes
+   discretos. Construí el tuyo en: https://daisyui.com/theme-generator/ */
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "dark";
+  default: false;
+  prefersdark: true;
+  color-scheme: "dark";
+  --color-base-100: oklch(26% 0.014 248);
+  --color-base-200: oklch(22% 0.013 248);
+  --color-base-300: oklch(18% 0.011 248);
+  --color-base-content: oklch(95% 0.008 248);
+  --color-primary: oklch(72% 0.113 195);
+  --color-primary-content: oklch(21% 0.03 195);
+  --color-secondary: oklch(70% 0.06 248);
+  --color-secondary-content: oklch(20% 0.02 248);
+  --color-accent: oklch(78% 0.126 66);
+  --color-accent-content: oklch(24% 0.04 66);
+  --color-neutral: oklch(34% 0.018 248);
+  --color-neutral-content: oklch(96% 0.006 248);
+  --color-info: oklch(70% 0.13 233);
+  --color-info-content: oklch(20% 0.03 233);
+  --color-success: oklch(72% 0.13 162);
+  --color-success-content: oklch(20% 0.03 162);
+  --color-warning: oklch(78% 0.14 76);
+  --color-warning-content: oklch(24% 0.04 76);
+  --color-error: oklch(69% 0.18 18);
+  --color-error-content: oklch(21% 0.04 18);
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 1rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "light";
+  default: true;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: oklch(99% 0.003 86);
+  --color-base-200: oklch(96.5% 0.006 86);
+  --color-base-300: oklch(92% 0.009 86);
+  --color-base-content: oklch(26% 0.014 248);
+  --color-primary: oklch(52% 0.096 195);
+  --color-primary-content: oklch(98% 0.012 195);
+  --color-secondary: oklch(52% 0.05 248);
+  --color-secondary-content: oklch(98% 0.006 248);
+  --color-accent: oklch(70% 0.132 66);
+  --color-accent-content: oklch(23% 0.04 66);
+  --color-neutral: oklch(38% 0.02 248);
+  --color-neutral-content: oklch(98% 0.005 248);
+  --color-info: oklch(56% 0.14 233);
+  --color-info-content: oklch(98% 0.012 233);
+  --color-success: oklch(57% 0.12 162);
+  --color-success-content: oklch(98% 0.012 162);
+  --color-warning: oklch(68% 0.15 76);
+  --color-warning-content: oklch(24% 0.04 76);
+  --color-error: oklch(58% 0.2 18);
+  --color-error-content: oklch(98% 0.012 18);
+  --radius-selector: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 1rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Add variants based on LiveView classes */
+@custom-variant phx-click-loading (.phx-click-loading&, .phx-click-loading &);
+@custom-variant phx-submit-loading (.phx-submit-loading&, .phx-submit-loading &);
+@custom-variant phx-change-loading (.phx-change-loading&, .phx-change-loading &);
+
+/* Use the data attribute for dark mode. Cubre todos los temas oscuros habilitados,
+   no solo "dark" — ver la lista de temas en SernacWeb.Layouts. */
+@custom-variant dark (&:where(
+  [data-theme=dark], [data-theme=dark] *,
+  [data-theme=night], [data-theme=night] *,
+  [data-theme=dim], [data-theme=dim] *,
+  [data-theme=sunset], [data-theme=sunset] *
+));
+
+/* Make LiveView wrapper divs transparent for layout */
+[data-phx-session], [data-phx-teleported-src] { display: contents }
+
+/* Selector de temas: marca la opción activa.
+   El tema vive en <html data-theme>, y data-theme-source distingue si lo eligió el
+   usuario o se sigue al sistema operativo. Al seguir al sistema, data-theme queda
+   resuelto a light/dark, así que las reglas concretas se limitan a source="user"
+   para que no se marquen dos opciones a la vez. */
+[data-theme-source="system"] [data-theme-option="system"],
+[data-theme-source="user"][data-theme="light"] [data-theme-option="light"],
+[data-theme-source="user"][data-theme="dark"] [data-theme-option="dark"],
+[data-theme-source="user"][data-theme="night"] [data-theme-option="night"],
+[data-theme-source="user"][data-theme="corporate"] [data-theme-option="corporate"],
+[data-theme-source="user"][data-theme="nord"] [data-theme-option="nord"],
+[data-theme-source="user"][data-theme="sunset"] [data-theme-option="sunset"],
+[data-theme-source="user"][data-theme="winter"] [data-theme-option="winter"],
+[data-theme-source="user"][data-theme="dim"] [data-theme-option="dim"] {
+  background-color: var(--color-base-300);
+  font-weight: 600;
+}
+
+/* This file is for your main application CSS */

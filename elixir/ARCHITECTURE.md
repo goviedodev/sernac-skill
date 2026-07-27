@@ -26,21 +26,35 @@ Usuario → AI → lee SKILL.md → decide qué hacer (preguntar, navegar, etc.)
 
 ---
 
-## 🧩 El desafío con Jido.ai
+## 🧩 El desafío con Jido
+
+> **Nota (Julio 2026)**: esta sección describía la librería `jido` de forma especulativa,
+> antes de tenerla instalada. Ya está implementada (ver `elixir/sernac_jido/`) y la API real
+> de `jido ~> 2.3` es distinta a lo que se documentó originalmente — no hay `Workflow` ni
+> `handle_directive/2`, y no hace falta bloquear el proceso con `receive`. Lo que sigue refleja
+> la librería real.
 
 En Jido, no hay un "AI que lee instrucciones y decide". En cambio, tienes:
 
 | Primitiva | Rol |
 |-----------|-----|
-| **Action** | Unidad de trabajo atómica con schema de entrada/salida |
-| **Workflow** | Composición de Actions (con caminos condicionales) |
-| **Agent** | GenServer con estado validado que coordina Actions |
-| **Sensor** | Proceso que monitorea eventos externos |
-| **Directive** | Instrucción dinámica para que el Agent decida la siguiente Action |
+| **Agent** | Struct inmutable + módulo que guarda estado y expone `cmd/2` |
+| **Action** | Unidad de trabajo validada (`use Jido.Action`, `run(params, context)`) |
+| **Signal** | Mensaje con envelope estilo CloudEvents que entra al sistema (`Jido.Signal`) |
+| **Directive** | Struct que describe un efecto que el runtime debe ejecutar (Emit, Spawn, Schedule, Stop...) — **nunca** modifica el estado del Agent |
+| **AgentServer** | GenServer que corre el Agent en producción: recibe Signals, llama `cmd/2`, ejecuta las Directives que devuelve |
+| **Jido instance** (`use Jido, otp_app: ...`) | Supervisor de la app que arranca/ubica/detiene AgentServers (`Sernac.Jido` en este proyecto) |
 
-El problema que identificaste:
+`cmd/2` es el contrato central: `{agent, directives} = MyAgent.cmd(agent, {MiAction, params})`.
+El Agent devuelto está siempre completo (el resultado de la Action ya se fusionó en su estado);
+las directives son efectos que el runtime debe ejecutar, nunca mutan estado directamente.
 
-> *"Aquí se toman decisiones por la IA, pero no sé cómo encajar que esas decisiones se transformen en decisiones dentro de Jido, para que interactúe con el usuario."*
+El problema que identificaste originalmente ("¿cómo encajan las decisiones de la IA con Jido
+para que interactúe con el usuario?") se resuelve así: **no hay que meter la decisión dentro
+del Agent**. El LiveView (o quien maneje la conversación) decide qué Signal mandar según el
+`step` actual del Agent; el Agent solo valida la transición y actualiza su estado. Cuando el
+"decidir qué sigue" necesita LLM (Días 2+), eso vive en una Action (`Sernac.LLM.decide/1`), no
+en un callback especial del framework.
 
 ---
 
@@ -69,34 +83,45 @@ El problema que identificaste:
 └──────────────────────────────────────────────────────────┘
 ```
 
-### Flujo: Decisions → Actions → User Interaction
-
-El patrón clave es:
+### Flujo real: Signal → AgentServer → cmd/2 → Directives
 
 ```
-  Agent recibe mensaje del usuario
+  LiveView (handle_event) o cualquier caller
         │
         ▼
-  [Decider] ¿Qué sigue?
-        │
-        ├── Si necesita AI → jido_ai (Claude) → devuelve decisión estructurada
-        ├── Si necesita preguntar → envía mensaje a LiveView via PubSub
-        │                        → se queda en receive esperando respuesta
-        └── Si necesita navegar → ejecuta script Node.js/Playwright externo
+  Jido.AgentServer.call(pid, Signal.new!(tipo, data, source: ...))
         │
         ▼
-  Ejecuta la Action correspondiente
+  AgentServer resuelve el Signal a una Action vía `signal_routes`
         │
         ▼
-  Actualiza estado del Agent
+  Agent.cmd(agent, {Action, params})  ← puro, corre Action.run/2
         │
         ▼
-  Vuelve al loop
+  {agent_actualizado, directives}
+        │
+        ├── El estado ya viene fusionado (sin paso extra de "aplicar")
+        └── AgentServer ejecuta las directives (ej. Emit → PubSub, Spawn, Schedule)
+        │
+        ▼
+  call/3 devuelve {:ok, agent_actualizado} al caller (síncrono)
+        │
+        ▼
+  LiveView re-renderiza según agent.state.step
 ```
+
+No hay un "loop" que corre solo ni un proceso bloqueado esperando: cada signal es un
+request/response síncrono (`AgentServer.call/3`). El Agent simplemente queda "parqueado" en un
+`step` hasta que llega el próximo signal — eso ya es la pausa, sin necesitar `receive`.
 
 ---
 
 ## 🧠 Mapeo SERNAC → Jido Actions
+
+> Esto describe el flujo **completo objetivo** (Días 2-4). Lo que ya está implementado y
+> probado end-to-end en `elixir/sernac_jido/` es una versión simplificada sin LLM ni browser
+> automation todavía: `esperando_relato → esperando_aprobacion → listo`, ver
+> `Sernac.Agents.ReclamoAgent` y `Sernac.Actions.{RecibirRelato,Aprobar,Rechazar,Reiniciar}`.
 
 ### Flujo completo como máquina de estados
 
@@ -139,78 +164,172 @@ El patrón clave es:
 
 ### Cada paso como una Action de Jido
 
-#### 1. Actions conversacionales (con LLM)
+#### 1. Actions conversacionales (con LLM) — implementado
 
-> El módulo `Sernac.LLM` es un wrapper alrededor de `jido_ai` + `instructor_ex`
-> que llama a Claude y parsea la respuesta estructurada.
+> `Sernac.LLM` es un wrapper sobre `ReqLLM.generate_object/3` y `ReqLLM.generate_text/2`
+> (el cliente HTTP que usa `jido_ai` por debajo). **No hace falta el paquete `instructor`**:
+> `req_llm` ya trae `generate_object/3`, que valida el resultado contra un schema
+> NimbleOptions (el mismo formato que usan las Actions de Jido) — agregar `instructor`
+> habría sido una segunda librería redundante para lo mismo.
+>
+> Usa **Google Gemini** (`google:gemini-2.5-flash`, `GOOGLE_API_KEY`) en vez de Claude —
+> no hay key de Anthropic disponible. `req_llm` es agnóstico del proveedor: el resto de la
+> arquitectura (Agent, Actions, signal_routes) no cambia, solo el string de `@model` en
+> `Sernac.LLM` y qué variable de entorno se lee.
 
 ```elixir
-defmodule Sernac.Actions.CollectProblem do
-  use Jido.Action,
-    name: "collect_problem",
-    description: "Pide al usuario que describa su problema y extrae datos",
-    schema: [
-      user_message: [type: :string, required: true]
-    ],
-    output_schema: [
-      empresa: [type: :string],
-      producto: [type: :string],
-      fecha: [type: :string],
-      descripcion: [type: :string],
-      solicitud: [type: :string],
-      monto: [type: :integer]
-    ]
+# lib/sernac/llm.ex
+defmodule Sernac.LLM do
+  @behaviour Sernac.LLM.Client
 
-  def run(%{user_message: message}, _opts) do
-    # Usa jido_ai / instructor_ex para llamar a Claude
-    # y extraer datos estructurados del relato del usuario
-    Sernac.LLM.extract_reclamo_data(message)
+  @model "google:gemini-2.5-flash"
+  @campos [:empresa, :producto, :fecha, :descripcion, :solicitud, :monto]
+
+  @extract_schema [
+    empresa: [type: :string, doc: "Nombre de la empresa reclamada"],
+    producto: [type: :string, doc: "Producto o servicio involucrado"],
+    fecha: [type: :string, doc: "Fecha del incidente, como texto libre"],
+    descripcion: [type: :string, doc: "Descripción del problema"],
+    solicitud: [type: :string, doc: "Qué solución pide el usuario"],
+    monto: [type: :integer, doc: "Monto en pesos chilenos involucrado, 0 si no aplica"]
+  ]
+
+  @impl true
+  def extract_reclamo_data(relato, datos_previos) do
+    prompt = "Extraé estos datos del relato... (ver código para el prompt completo)"
+    ReqLLM.generate_object(@model, prompt, @extract_schema)
   end
+
+  @impl true
+  def draft_text(datos) do
+    case ReqLLM.generate_text(@model, "Redactá el reclamo con estos datos: #{inspect(datos)}") do
+      {:ok, response} -> {:ok, ReqLLM.Response.text(response)}
+      error -> error
+    end
+  end
+
+  def campo_faltante(datos), do: Enum.find(@campos, &(Map.get(datos, &1) in [nil, ""]))
 end
 ```
 
-#### 2. Actions con pausa para input del usuario (el truco clave)
+Las Actions no llaman a `ReqLLM` directamente ni a `Sernac.LLM` a secas: pasan por
+`Sernac.LLM.client/0` (`Application.get_env(:sernac_jido, :llm_client, Sernac.LLM)`), que en
+`:test` apunta a `Sernac.LLM.MockClient` — así `mix test` nunca pega a la red ni necesita
+`GOOGLE_API_KEY`. Ambos implementan el behaviour `Sernac.LLM.Client`
+(`extract_reclamo_data/2`, `draft_text/1`).
 
 ```elixir
-defmodule Sernac.Actions.PresentForApproval do
+# lib/sernac/actions/recibir_relato.ex
+defmodule Sernac.Actions.RecibirRelato do
   use Jido.Action,
-    name: "present_for_approval",
-    schema: [
-      texto: [type: :string, required: true],
-      solicitud: [type: :string, required: true],
-      monto: [type: :integer],
-      user_id: [type: :string, required: true]
-    ]
+    name: "recibir_relato",
+    schema: [relato: [type: :string, required: true]]
 
-  def run(attrs, _opts) do
-    # 1. Enviar al frontend
-    Phoenix.PubSub.broadcast(
-      Sernac.PubSub,
-      "user:#{attrs.user_id}",
-      {:ask_approval, %{texto: attrs.texto, solicitud: attrs.solicitud, monto: attrs.monto}}
-    )
+  alias Sernac.LLM
 
-    # 2. Esperar respuesta del usuario (el LiveView la envía como mensaje OTP)
-    receive do
-      {:user_response, :approved} ->
-        {:ok, %{aprobado: true}}
+  def run(%{relato: relato}, context) do
+    datos_previos = context.state[:datos] || %{}
 
-      {:user_response, {:changes, cambios}} ->
-        {:ok, %{aprobado: false, cambios: cambios}}
+    with {:ok, datos} <- LLM.client().extract_reclamo_data(relato, datos_previos) do
+      avanzar(datos)
+    end
+  end
 
-      {:user_response, :cancel} ->
-        {:error, :cancelled_by_user}
-    after
-      :timer.minutes(30) ->
-        {:error, :approval_timeout}
+  # Si falta un campo obligatorio, pide ese dato puntual (step: :pidiendo_dato).
+  # Si no falta nada, redacta el texto con LLM y pasa a :esperando_aprobacion.
+  # Reutilizado por Sernac.Actions.ResponderDato para el loop de "pedir el siguiente dato".
+  def avanzar(datos) do
+    case LLM.campo_faltante(datos) do
+      nil ->
+        with {:ok, texto} <- LLM.client().draft_text(datos) do
+          {:ok, %{step: :esperando_aprobacion, datos: datos, texto: texto, campo_pendiente: nil}}
+        end
+
+      campo ->
+        {:ok,
+         %{step: :pidiendo_dato, datos: datos, campo_pendiente: to_string(campo), texto: LLM.pregunta_para(campo)}}
     end
   end
 end
 ```
 
-#### 3. Actions de automatización (browser)
+`context` (segundo argumento de `run/2`) trae `context.state` (el estado actual del Agent) y
+`context.agent` (el struct completo) — así `RecibirRelato` puede leer los datos ya recolectados
+en turnos anteriores y no perderlos si el relato del usuario solo aporta un dato nuevo.
+`Sernac.Actions.ResponderDato` (signal `"responder_dato"`) sigue el mismo mecanismo: guarda la
+respuesta puntual en `datos[campo_pendiente]` y llama a `RecibirRelato.avanzar/1` para decidir
+si falta otro dato o ya se puede redactar.
+
+#### 2. Por qué no hace falta pausar el proceso (el "truco" real)
+
+La versión original de este documento mostraba una Action con `Phoenix.PubSub.broadcast/3`
+seguido de un `receive ... after :timer.minutes(30)` bloqueante. **Eso no es necesario ni es el
+patrón real de Jido**: cada turno de la conversación es un signal independiente y síncrono
+(`AgentServer.call/3`). "Esperar la respuesta del usuario" es, en la práctica, no hacer nada —
+el Agent se queda parqueado en `step: :esperando_aprobacion` hasta que llega el próximo signal
+(`"aprobar"` o `"rechazar"`), lo cual puede pasar en un segundo o en media hora, sin que ningún
+proceso quede bloqueado ni haya riesgo de zombies:
 
 ```elixir
+defmodule Sernac.Actions.RecibirRelato do
+  use Jido.Action,
+    name: "recibir_relato",
+    schema: [relato: [type: :string, required: true]]
+
+  # No hay pausa: solo deja el texto pendiente de aprobación y devuelve.
+  def run(%{relato: relato}, _context) do
+    {:ok, %{step: :esperando_aprobacion, texto: relato}}
+  end
+end
+```
+
+```elixir
+defmodule Sernac.Actions.Aprobar do
+  use Jido.Action, name: "aprobar"
+
+  # Este Action corre recién cuando el LiveView manda el signal "aprobar",
+  # en su propio call/3 — no hay nada esperando entre medio.
+  def run(_params, _context) do
+    folio = generar_folio()
+
+    Sernac.Reclamos.Reclamo
+    |> Ash.Changeset.for_create(:registrar, %{folio: folio})
+    |> Ash.create()
+    |> case do
+      {:ok, reclamo} -> {:ok, %{step: :listo, folio: reclamo.folio}}
+      {:error, error} -> {:error, error}
+    end
+  end
+end
+```
+
+El LiveView (ver sección "Cómo el Agent 'espera' al usuario" más abajo) es quien manda el
+signal correcto según el botón que el usuario apretó — el Agent no necesita saber que existe
+un humano del otro lado, solo procesa signals.
+
+Si en el futuro un paso sí necesita avisarle proactivamente algo al LiveView sin que este lo
+pida (p. ej. Día 4: el browser automation tarda 20 segundos y no queremos bloquear la
+request), ahí sí se usa una `Directive.Emit` con dispatch a PubSub — ver esa sección.
+
+#### 3. Actions de automatización (browser)
+
+> ⚠️ **Este ejemplo quedó descartado** — se conserva porque muestra dos errores que vale
+> la pena no repetir:
+>
+> 1. **Pasar la clave como argumento de comando la expone**: el argv de un proceso es
+>    visible con `ps` para cualquier usuario de la máquina. Nunca mandes un secreto así.
+> 2. **`System.cmd/3` no tiene opción `:timeout`** — sus opciones son `:into`, `:cd`,
+>    `:env`, `:arg0`, `:stderr_to_stdout`, `:parallelism` y `:lines`. `timeout: 30_000`
+>    se ignora en silencio: la llamada bloquea hasta que el proceso termine. Si necesitás
+>    un límite de tiempo, envolvelo en un `Task` y usá `Task.yield/2` + `Task.shutdown/2`.
+>
+> La decisión que se tomó es más simple y más segura: **la aplicación nunca ve las
+> credenciales**. El script abre el navegador, se detiene en la pantalla de ClaveÚnica, y
+> la persona escribe su RUT y su clave ahí. Ver `Sernac.Browser.Bridge` y
+> `priv/scripts/descubrir.js`.
+
+```elixir
+# Así NO (dejado como contraejemplo, ver la nota de arriba):
 defmodule Sernac.Actions.LoginClaveUnica do
   use Jido.Action,
     name: "login_clave_unica",
@@ -219,17 +338,14 @@ defmodule Sernac.Actions.LoginClaveUnica do
       password: [type: :string, required: true]
     ]
 
-  def run(attrs, _opts) do
-    # Ejecuta script Node.js/Playwright externo
+  def run(attrs, _context) do
     case System.cmd("node", [
       "priv/scripts/login_claveunica.js",
-      attrs.rut,
-      attrs.password
-    ], timeout: 30_000) do
-      {output, 0} ->
-        {:ok, %{logged_in: true, output: output}}
-      {error, _exit_code} ->
-        {:error, error}
+      attrs.rut,      # ← visible en `ps`
+      attrs.password  # ← visible en `ps`
+    ], timeout: 30_000) do  # ← System.cmd ignora :timeout
+      {output, 0} -> {:ok, %{logged_in: true, output: output}}
+      {error, _exit_code} -> {:error, error}
     end
   end
 end
@@ -237,217 +353,282 @@ end
 
 ---
 
-## 🔄 El "Decider": Cómo el Agent elige la siguiente Action
+## 🔄 Cómo el Agent decide qué Action correr: `signal_routes`
 
-Hay **dos enfoques** complementarios:
-
-### Enfoque A: Máquina de estados determinista (recomendado para flujos fijos)
+La API real no tiene `handle_directive/2` ni un callback especial para "elegir la siguiente
+Action" — el Agent declara un mapeo estático **signal type → Action module** con
+`signal_routes`, y quien maneja la conversación (el LiveView) es quien elige qué signal mandar
+según el `step` actual. El "Decider" no vive dentro del Agent: vive en el caller.
 
 ```elixir
 defmodule Sernac.Agents.ReclamoAgent do
   use Jido.Agent,
-    name: "sernac_reclamo_agent",
-    state: %{
-      step: :start,
-      datos: %{},
-      texto_aprobado: false,
-      user_id: nil
-    }
-
-  # Transiciones de estado usando Directives
-  def handle_directive(:next_step, %{step: :start} = state) do
-    {:ok, :collect_problem, state}
-  end
-
-  def handle_directive(:next_step, %{step: :problem_collected} = state) do
-    # Si faltan datos, preguntar
-    if missing_data?(state.datos) do
-      {:ok, :extract_data, state}
-    else
-      {:ok, :draft_text, state}
-    end
-  end
-
-  def handle_directive(:next_step, %{step: :text_drafted, texto_aprobado: false} = state) do
-    {:ok, :present_for_approval, state}
-  end
-
-  def handle_directive(:next_step, %{step: :text_approved} = state) do
-    {:ok, :confirm_data, state}
-  end
-
-  def handle_directive(:next_step, %{step: :credentials_received} = state) do
-    {:ok, :login_claveunica, state}
-  end
-
-  def handle_directive(:next_step, %{step: :logged_in} = state) do
-    {:ok, :navigate_reclamo, state}
-  end
-
-  def handle_directive(:next_step, %{step: :form_submitted} = state) do
-    {:ok, :show_result, state}
-  end
+    name: "reclamo_agent",
+    description: "Conversación de aprobación de un reclamo SERNAC",
+    schema: [
+      step: [type: :atom, default: :esperando_relato],
+      texto: [type: :string, default: ""],
+      folio: [type: :string, default: ""]
+    ],
+    signal_routes: [
+      {"enviar_relato", Sernac.Actions.RecibirRelato},
+      {"aprobar", Sernac.Actions.Aprobar},
+      {"rechazar", Sernac.Actions.Rechazar},
+      {"reiniciar", Sernac.Actions.Reiniciar}
+    ]
 end
 ```
 
-### Enfoque B: Decisor vía LLM (para decisiones más flexibles)
+Un signal solo tiene efecto si el Agent está en el `step` correcto: por ejemplo mandar
+`"aprobar"` estando en `:esperando_relato` corre igual la Action (el routing es por tipo de
+signal, no por estado), así que cada Action valida el estado que le corresponde si hace falta
+protegerse de transiciones fuera de orden. En este proyecto simplificado el LiveView no deja
+mandar el signal equivocado porque solo renderiza los botones válidos para el `step` actual.
+
+Para el **Enfoque B (decisor vía LLM)** de la versión original — útil cuando el próximo paso no
+es fijo y depende de lo que el usuario haya dicho — el patrón real es: la Action que llama al
+LLM devuelve directamente el próximo `step` como parte de su resultado (fusionado al estado),
+en vez de un módulo de Action distinto:
 
 ```elixir
-defmodule Sernac.Actions.DecideNextStep do
+defmodule Sernac.Actions.ExtractData do
   use Jido.Action,
-    name: "decide_next_step",
-    schema: [
-      estado_actual: [type: :map, required: true],
-      mensaje_usuario: [type: :string],
-      acciones_disponibles: [type: {:list, :string}, required: true]
-    ],
-    output_schema: [
-      siguiente_accion: [type: :string],
-      parametros: [type: :map]
-    ]
+    name: "extract_data",
+    schema: [mensaje: [type: :string, required: true]]
 
-  def run(attrs, _opts) do
-    # Pregunta al LLM qué acción ejecutar basado en el contexto
-    prompt = """
-    Eres un agente que gestiona reclamos del SERNAC.
-    Estado actual: #{inspect(attrs.estado_actual)}
-    Mensaje del usuario: #{attrs.mensaje_usuario}
-    Acciones disponibles: #{inspect(attrs.acciones_disponibles)}
-
-    ¿Cuál es la siguiente acción a ejecutar?
-    """
-
-    with {:ok, decision} <- Sernac.LLM.decide(prompt) do
-      {:ok, decision}
+  def run(%{mensaje: mensaje}, context) do
+    with {:ok, datos} <- Sernac.LLM.extract_reclamo_data(mensaje, context.state.datos) do
+      siguiente_step = if missing_data?(datos), do: :extract_data, else: :draft_text
+      {:ok, %{step: siguiente_step, datos: datos}}
     end
   end
 end
 ```
+
+Si en algún punto hace falta encadenar una Action calculada en runtime (no fija en
+`signal_routes`), existe `%Directive.RunInstruction{}` — un directive que le pide al runtime
+ejecutar una instrucción y enrutar el resultado de vuelta a `cmd/2`. No lo necesitamos todavía
+para este flujo.
 
 ---
 
-## ⚡ El patrón "Send & Receive" para conversaciones
+## ⚡ Cómo el Agent "espera" al usuario (sin `receive` bloqueante)
 
-Este es el **corazón** de la solución. En Jido, como los Agents son GenServers, pueden pausar su ejecución y esperar input del usuario:
+Implementado y probado end-to-end en `lib/sernac_jido_web/live/reclamo_live.ex`. Un
+AgentServer por conexión LiveView, arrancado bajo `Sernac.Jido` (el supervisor de la app,
+`use Jido, otp_app: :sernac_jido`):
 
 ```
-Agent ejecuta Action "ask_question"
-  → envía pregunta a LiveView via PubSub
-  → ejecuta receive {}  ← se pausa aquí
-  → LiveView muestra la pregunta al usuario
-  → usuario responde
-  → LiveView envía :user_response al Agent
-  → Agent recibe el mensaje y CONTINÚA
-  → ejecuta la siguiente Action
-```
+mount/3 (si connected?)
+  → Sernac.Jido.start_agent(Sernac.Agents.ReclamoAgent, id: "reclamo-#{socket.id}")
+  → guarda agent_id en el socket
 
-### Código del LiveView (Phoenix)
+handle_event("enviar_relato" | "aprobar" | "rechazar" | "reiniciar", ...)
+  → pid = Sernac.Jido.whereis(agent_id)
+  → {:ok, agent} = Jido.AgentServer.call(pid, Signal.new!(tipo, data, source: "/reclamo_live"))
+  → assign(socket, step: agent.state.step, texto: ..., folio: ...)
+  → re-render según @step
+```
 
 ```elixir
 defmodule SernacWeb.ReclamoLive do
-  use Phoenix.LiveView
+  use SernacWeb, :live_view
 
-  def handle_info({:ask_approval, %{texto: texto, solicitud: solicitud, monto: monto}}, socket) do
-    {:noreply, assign(socket, modal: :approval, texto: texto, solicitud: solicitud, monto: monto)}
+  alias Jido.Signal
+  alias Sernac.Agents.ReclamoAgent
+
+  def mount(_params, _session, socket) do
+    socket = assign(socket, agent_id: nil, step: :esperando_relato, texto: "", folio: "")
+
+    socket =
+      if connected?(socket) do
+        agent_id = "reclamo-#{socket.id}"
+        {:ok, _pid} = Sernac.Jido.start_agent(ReclamoAgent, id: agent_id)
+        assign(socket, agent_id: agent_id)
+      else
+        socket
+      end
+
+    {:ok, socket}
   end
 
-  def handle_event("approve", _, socket) do
-    # Enviar respuesta al Agent
-    send(socket.assigns.agent_pid, {:user_response, :approved})
-    {:noreply, assign(socket, modal: nil)}
+  def terminate(_reason, socket) do
+    if agent_id = socket.assigns[:agent_id], do: Sernac.Jido.stop_agent(agent_id)
+    :ok
   end
 
-  def handle_event("request_changes", %{"changes" => changes}, socket) do
-    send(socket.assigns.agent_pid, {:user_response, {:changes, changes}})
-    {:noreply, assign(socket, modal: nil)}
+  def handle_event("enviar_relato", %{"relato" => relato}, socket) do
+    {:noreply, send_signal(socket, "enviar_relato", %{relato: relato})}
+  end
+
+  def handle_event("aprobar", _params, socket), do: {:noreply, send_signal(socket, "aprobar", %{})}
+  def handle_event("rechazar", _params, socket), do: {:noreply, send_signal(socket, "rechazar", %{})}
+
+  defp send_signal(socket, type, data) do
+    pid = Sernac.Jido.whereis(socket.assigns.agent_id)
+    {:ok, agent} = Jido.AgentServer.call(pid, Signal.new!(type, data, source: "/reclamo_live"))
+    assign(socket, step: agent.state.step, texto: agent.state.texto, folio: agent.state.folio)
   end
 end
 ```
+
+No hace falta PubSub para este ciclo: cada clic del usuario es un `handle_event` que llama
+`AgentServer.call/3` **síncronamente** y obtiene el estado actualizado en la misma respuesta —
+el "esperar" es simplemente que el Agent no recibe ningún signal hasta el próximo clic, no un
+proceso bloqueado en `receive`.
+
+### Cuándo sí usar Directives + PubSub
+
+Esto deja de alcanzar cuando una Action necesita avisarle al LiveView **sin que este se lo haya
+pedido en la misma request** — el caso real es Día 4 (browser automation): `submit` puede
+tardar 10-20s navegando el portal SERNAC, y no queremos bloquear el proceso del LiveView todo
+ese tiempo con un `AgentServer.call` síncrono. Ahí el patrón correcto es:
+
+1. El LiveView manda el signal con `AgentServer.cast/2` (asíncrono, no espera respuesta)
+2. La Action arranca el trabajo largo (p. ej. bajo un `Task.Supervisor`, o vía
+   `%Directive.Spawn{}`) y devuelve de inmediato
+3. Cuando el trabajo termina, se emite un `%Directive.Emit{signal: ..., dispatch: {:pubsub, topic: "reclamo:#{agent_id}"}}`
+4. El LiveView, que está suscrito a ese tópico (`Phoenix.PubSub.subscribe/2` en `mount/3`),
+   recibe el resultado en `handle_info/2` y actualiza la UI
+
+Esto sí es el mecanismo real de "notificación asíncrona" de Jido — reemplaza al
+`Phoenix.PubSub.broadcast/3` + `receive` bloqueante que especulaba la versión anterior de este
+documento, sin bloquear ningún proceso ni arriesgar timeouts/zombies.
 
 ---
 
 ## 🖥️ Browser Automation Bridge
 
-Para la parte de navegación del portal SERNAC, necesitas un puente con Node.js/Playwright:
+Puente con Node.js/Playwright para la navegación del portal SERNAC.
 
 ```
 priv/scripts/
 ├── package.json
-├── login_claveunica.js    ← login + navegación
-├── fill_form.js           ← llenar formulario
-└── submit_reclamo.js      ← enviar y capturar folio
+├── inventario.js           ← extrae la estructura de una pantalla (implementado)
+├── descubrir.js            ← recorre el portal y anota selectores reales (implementado)
+├── inventariar_archivo.js  ← aplica el inventario a una página local (implementado)
+├── fill_form.js            ← pendiente: requiere los selectores del descubrimiento
+└── submit_reclamo.js       ← pendiente: requiere los selectores del descubrimiento
 ```
 
+### Por qué primero descubrir y no automatizar directo
+
+El `SKILL.md` tiene **verificados** los pasos hasta la pantalla de categorías
+(`a[href*="sernac.cl/app/consumidor"]`, `#btnClaveUnica`, los botones "Reclamo" →
+"Ingresar" → "Acepto y continuar"), pero de los campos del formulario dice textualmente:
+*"observados visualmente, no se verificaron los name/ID exactos"*. Y sobre el folio:
+*"pendiente de verificar"*.
+
+Automatizar sobre selectores tentativos, en un portal del Estado y con la identidad real
+de la persona, produce código que parece completo y no funciona. Por eso `descubrir.js`
+recorre lo verificado y **vuelca la estructura real** de cada pantalla; recién con esa
+salida se escriben `fill_form.js` y `submit_reclamo.js`.
+
+    mix sernac.descubrir
+
+Deja el detalle en `priv/scripts/descubrimiento.json` y capturas en
+`priv/scripts/capturas/` (ambos ignorados por git: pueden contener datos personales de
+la sesión).
+
+### Credenciales: la aplicación nunca las ve
+
+`descubrir.js` avanza hasta la pantalla de ClaveÚnica y **se detiene**. El RUT y la clave
+los escribe la persona en el navegador real; lo mismo el captcha y el 2FA si aparecen. El
+script solo espera a que la URL vuelva a `sernac.cl` para seguir. Así las credenciales no
+pasan por el estado del Agent, ni por un Signal, ni por argv, ni por los logs.
+
+### Conversación entre Elixir y los scripts
+
+`Sernac.Browser.Bridge` fija la convención: **stdout lleva únicamente el JSON** del
+resultado (es lo que se decodifica), y **stderr queda heredado** del proceso padre, así
+el progreso se ve en vivo en la terminal — necesario porque el flujo se detiene esperando
+que la persona escriba sus credenciales y tiene que ver esas instrucciones en el momento.
+
 ```elixir
-# En Elixir, se llama así:
-def run(attrs, _opts) do
-  case System.cmd("node", [
-    "priv/scripts/fill_form.js",
-    attrs.empresa,
-    attrs.descripcion,
-    to_string(attrs.monto)
-  ], timeout: 60_000) do
-    {output, 0} ->
-      {:ok, Jason.decode!(output)}
-    {error, _} ->
-      {:error, error}
-  end
-end
+{:ok, resultado} = Sernac.Browser.Bridge.ejecutar("descubrir.js")
 ```
+
+Un script que falla igual emite JSON con lo que sí alcanzó a descubrir; el Bridge lo
+conserva en `{:error, {:script_fallo, codigo, cuerpo}}` en vez de descartarlo. En un
+descubrimiento, **las fallas también son datos**: si un selector verificado dejó de
+funcionar, el inventario de esa pantalla dice con qué reemplazarlo.
+
+> Cuando esto se conecte al flujo web, no llamarlo con `AgentServer.call/3` desde el
+> LiveView: la sesión puede durar minutos. Va con `AgentServer.cast/2` + `Directive.Emit`
+> a PubSub — ver "Cuándo sí usar Directives + PubSub" más arriba.
 
 ---
 
 ## 📁 Estructura del proyecto recomendada
 
+Estructura real, generada con `mix phx.new sernac_jido --module Sernac --no-ecto` (Ash
+reemplaza al Ecto/Repo por defecto de Phoenix) y ampliada a mano:
+
 ```
-sernac_jido/
+elixir/sernac_jido/
 ├── mix.exs
 ├── docker-compose.yml               ← Postgres (contenedor "sernac-skill")
 ├── .env                             ← credenciales locales (NO se commitea)
+├── .env.example                     ← sí se commitea, como plantilla
 ├── config/
 ├── lib/
 │   ├── sernac/
-│   │   ├── application.ex
+│   │   ├── jido.ex                 ← Sernac.Jido (use Jido, otp_app: :sernac_jido) — supervisor de Agents
 │   │   ├── repo.ex                 ← Sernac.Repo (AshPostgres.Repo)
 │   │   ├── actions/
-│   │   │   ├── collect_problem.ex
-│   │   │   ├── extract_data.ex
-│   │   │   ├── draft_text.ex
-│   │   │   ├── present_for_approval.ex
-│   │   │   ├── confirm_data.ex
-│   │   │   ├── login_claveunica.ex
-│   │   │   ├── navigate_reclamo.ex
-│   │   │   ├── fill_form.ex
-│   │   │   ├── submit.ex
-│   │   │   └── show_result.ex
+│   │   │   ├── recibir_relato.ex   ← implementado: extrae datos con LLM y redacta (o pide el próximo dato)
+│   │   │   ├── responder_dato.ex   ← implementado: guarda la respuesta a un dato puntual
+│   │   │   ├── aprobar.ex          ← implementado (versión sin browser de submit/show_result)
+│   │   │   ├── rechazar.ex         ← implementado
+│   │   │   ├── reiniciar.ex        ← implementado
+│   │   │   ├── fill_form.ex        ← pendiente: espera los selectores del descubrimiento
+│   │   │   └── submit.ex           ← pendiente: espera los selectores del descubrimiento
 │   │   ├── agents/
-│   │   │   └── reclamo_agent.ex
-│   │   ├── workflows/
-│   │   │   └── reclamo_workflow.ex
-│   │   ├── reclamos/                ← dominio Ash de persistencia
+│   │   │   └── reclamo_agent.ex    ← implementado (use Jido.Agent + signal_routes)
+│   │   ├── browser/
+│   │   │   └── bridge.ex           ← implementado: Sernac.Browser.Bridge (Elixir ↔ Node)
+│   │   ├── reclamos/                ← dominio Ash de persistencia (implementado)
 │   │   │   ├── reclamos.ex          ← Sernac.Reclamos (Ash.Domain)
 │   │   │   └── reclamo.ex           ← Sernac.Reclamos.Reclamo (Ash.Resource)
-│   │   ├── llm/
-│   │   │   └── client.ex           ← wrapper para jido_ai
-│   │   └── browser/
-│   │       └── bridge.ex           ← llamadas a Node.js
-│   └── sernac_web/
-│       ├── endpoints.ex
+│   │   ├── llm.ex                  ← implementado: Sernac.LLM (real, vía ReqLLM/Gemini)
+│   │   └── llm/
+│   │       ├── client.ex           ← implementado: behaviour Sernac.LLM.Client
+│   │       └── mock_client.ex      ← implementado: usado en :test (config/test.exs)
+│   ├── mix/tasks/
+│   │   └── sernac.descubrir.ex     ← implementado: mix sernac.descubrir
+│   └── sernac_jido_web/
+│       ├── components/
+│       │   └── layouts.ex          ← implementado: navbar, selector de temas, footer
+│       ├── endpoint.ex
 │       └── live/
-│           └── reclamo_live.ex     ← chat UI
+│           └── reclamo_live.ex     ← implementado: chat UI (ver sección de arriba)
 ├── priv/
 │   ├── repo/
 │   │   └── migrations/             ← generadas por ash_postgres
-│   └── scripts/
-│       ├── package.json
-│       ├── login_claveunica.js
-│       └── fill_form.js
+│   └── scripts/                    ← implementado (ver "Browser Automation Bridge")
 └── test/
-    └── sernac/
-        ├── actions_test/
-        ├── agents_test/
-        └── reclamos_test/
+    ├── sernac/
+    │   ├── actions_test/            ← implementado
+    │   ├── agents_test/             ← implementado
+    │   ├── browser/                 ← implementado (tag :browser, excluido por defecto)
+    │   └── reclamos_test/           ← implementado
+    ├── support/fixtures/            ← página local para probar el inventario sin el portal
+    └── sernac_jido_web/
+        ├── components/
+        │   └── layouts_test.exs     ← implementado (temas del selector)
+        └── live/
+            └── reclamo_live_test.exs ← implementado (Phoenix.LiveViewTest, flujo completo)
 ```
+
+> `confirm_data.ex` (el paso 5 del plan original: "resumen final, pide RUT y clave") no se
+> implementó como Action separada: las credenciales ya no las pide la aplicación, y el
+> resumen de los datos estructurados se muestra junto al borrador en la misma pantalla de
+> aprobación (`resumen_datos/1` en `ReclamoLive`). Un paso aparte habría agregado un clic
+> sin agregar información.
+
+No hay `workflows/`: no hace falta un módulo `Workflow` separado a este tamaño — el "workflow"
+es simplemente la lista de `signal_routes` declarada en el propio Agent. Tampoco hay
+`browser/bridge.ex` todavía (Día 4).
 
 ---
 
@@ -494,14 +675,17 @@ mix ash.setup                 # crea la BD y corre migraciones (o ash_postgres.g
 ```elixir
 # lib/sernac/repo.ex
 defmodule Sernac.Repo do
-  use AshPostgres.Repo, otp_app: :sernac
+  use AshPostgres.Repo, otp_app: :sernac_jido
+
+  def installed_extensions, do: ["ash-functions", "uuid-ossp", "citext"]
+  def min_pg_version, do: %Version{major: 16, minor: 0, patch: 0}
 end
 ```
 
 ```elixir
 # lib/sernac/reclamos/reclamos.ex
 defmodule Sernac.Reclamos do
-  use Ash.Domain
+  use Ash.Domain, otp_app: :sernac_jido
 
   resources do
     resource Sernac.Reclamos.Reclamo
@@ -513,7 +697,7 @@ end
 # lib/sernac/reclamos/reclamo.ex
 defmodule Sernac.Reclamos.Reclamo do
   use Ash.Resource,
-    otp_app: :sernac,
+    otp_app: :sernac_jido,
     domain: Sernac.Reclamos,
     data_layer: AshPostgres.DataLayer
 
@@ -545,8 +729,10 @@ end
 
 ### Dónde se guarda el folio en el flujo
 
-El Action `show_result` (último paso del flujo, ver mapeo más abajo) recibe el folio devuelto
-por `submit` y lo persiste con Ash antes de mostrárselo al usuario:
+En el flujo completo (Día 4), el Action `show_result` recibe el folio devuelto por `submit` y
+lo persiste con Ash antes de mostrárselo al usuario. Ya implementado (versión simplificada, sin
+browser automation todavía) en `Sernac.Actions.Aprobar` — genera un folio simulado
+(`"SIM-" <> ...`) en vez de recibirlo del portal SERNAC, pero la persistencia es la misma:
 
 ```elixir
 defmodule Sernac.Actions.ShowResult do
@@ -556,7 +742,7 @@ defmodule Sernac.Actions.ShowResult do
       folio: [type: :string, required: true]
     ]
 
-  def run(%{folio: folio}, _opts) do
+  def run(%{folio: folio}, _context) do
     Sernac.Reclamos.Reclamo
     |> Ash.Changeset.for_create(:registrar, %{folio: folio})
     |> Ash.create()
@@ -577,23 +763,29 @@ end
 - El Agent state solo guarda datos del reclamo (empresa, descripción, etc.) en memoria, no en Postgres
 - **La única persistencia en base de datos es el folio/ticket de SERNAC** (`Sernac.Reclamos.Reclamo`) — nada de RUT, clave, ni texto del reclamo se escribe en la tabla
 - Credenciales de Postgres (`sernac-skill`) fuera del repo, vía `.env` / variables de entorno
-- Timeout de 30 min en las pausas `receive` para evitar procesos zombies
+- No hay `receive` bloqueante en ninguna Action (ver sección de arriba), por lo tanto no hay
+  riesgo de procesos zombies esperando una respuesta que nunca llega — el Agent simplemente
+  queda parqueado en su `step` hasta el próximo signal, sin timeout que gestionar
 
 ---
 
 ## 📦 Dependencias (mix.exs)
 
+Versiones reales resueltas en `elixir/sernac_jido/mix.exs`. No hay dependencia a `instructor`
+(ni existe `instructor_ex` en Hex con ese nombre) — `jido_ai` ya trae `req_llm`, que resuelve
+la extracción estructurada vía `ReqLLM.generate_object/3` sin agregar una segunda librería:
+
 ```elixir
 defp deps do
   [
     {:jido, "~> 2.3"},
-    {:jido_ai, "~> 0.1"},     # integración con LLMs (Claude)
-    {:instructor_ex, "~> 0.1"}, # llamadas estructuradas a LLMs
-    {:phoenix, "~> 1.7"},
-    {:phoenix_liveview, "~> 0.20"},
-    {:phoenix_pubsub, "~> 2.1"},
-    {:ash, "~> 3.0"},           # persistencia declarativa
-    {:ash_postgres, "~> 2.0"},  # data layer Postgres para Ash
+    {:jido_ai, "~> 2.2"},       # trae req_llm — implementado (Sernac.LLM, hoy vía Gemini)
+    {:phoenix, "~> 1.8.9"},
+    {:phoenix_live_view, "~> 1.2.0"},
+    {:ash, "~> 3.30"},           # persistencia declarativa
+    {:ash_postgres, "~> 2.11"},  # data layer Postgres para Ash
+    {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+    {:excoveralls, "~> 0.18", only: :test},
     {:jason, "~> 1.4"}
   ]
 end
@@ -603,20 +795,70 @@ end
 
 ## 🧪 Testing
 
-```elixir
-defmodule Sernac.Actions.CollectProblemTest do
-  use ExUnit.Case
+Siguiendo las usage-rules del propio `jido` ("Start with pure `cmd/2` tests, then add
+AgentServer integration tests"), hay tres niveles, todos implementados:
 
-  test "extrae datos del relato del usuario" do
-    assert {:ok, %{empresa: "Phoenix", monto: 5_000_000}} =
-      Sernac.LLM.MockClient.extract_reclamo_data(
-        "Me llama una cobranza llamada Phoenix de forma insistente..."
-      )
+1. **Actions aisladas** — llamar `Action.run/2` directo:
+
+```elixir
+defmodule Sernac.Actions.RecibirRelatoTest do
+  use ExUnit.Case, async: true
+
+  test "deja el relato pendiente de aprobación" do
+    assert {:ok, %{step: :esperando_aprobacion, texto: "me cobraron de más"}} =
+             Sernac.Actions.RecibirRelato.run(%{relato: "me cobraron de más"}, %{})
+  end
+end
+```
+
+2. **Agent puro vía `cmd/2`** — sin AgentServer, sin proceso extra:
+
+```elixir
+defmodule Sernac.Agents.ReclamoAgentTest do
+  use Sernac.DataCase, async: true  # Aprobar persiste con Ash, necesita sandbox
+
+  test "recorre el flujo completo" do
+    agent = Sernac.Agents.ReclamoAgent.new()
+    {agent, _directives} = Sernac.Agents.ReclamoAgent.cmd(agent, {Sernac.Actions.RecibirRelato, %{relato: "algo pasó"}})
+    assert agent.state.step == :esperando_aprobacion
+
+    {agent, _directives} = Sernac.Agents.ReclamoAgent.cmd(agent, Sernac.Actions.Aprobar)
+    assert agent.state.step == :listo
+  end
+end
+```
+
+3. **Integración vía LiveView** (`Phoenix.LiveViewTest`) — pasa por `AgentServer.call/3` de
+   verdad, en un proceso aparte del test; como Ecto Sandbox usa `:manual` mode, hay que
+   permitirle explícitamente al proceso del Agent usar la conexión del test:
+
+```elixir
+defmodule SernacWeb.ReclamoLiveTest do
+  use SernacWeb.ConnCase, async: true
+  import Phoenix.LiveViewTest
+
+  test "un usuario completa el flujo de reclamo de punta a punta", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view |> form("form", %{"relato" => "algo pasó"}) |> render_submit()
+
+    # el Agent corre en su propio proceso (AgentServer) — hay que sumarlo al sandbox
+    for {_id, pid} <- Sernac.Jido.list_agents(),
+        do: Ecto.Adapters.SQL.Sandbox.allow(Sernac.Repo, self(), pid)
+
+    html = view |> element("button", "Aprobar y enviar") |> render_click()
+    assert html =~ "Reclamo registrado"
   end
 end
 ```
 
 ---
 
-> **Versión**: 1.1.0 | **Basado en**: skill sernac-reclamo v1.1.0 | **Julio 2026**
+> **Versión**: 1.2.0 | **Basado en**: skill sernac-reclamo v1.1.0 | **Julio 2026**
 > Cambios en 1.1.0: persistencia del folio SERNAC con Ash Framework + Postgres (Docker, contenedor `sernac-skill`)
+> Cambios en 1.2.0: corregida toda la documentación de Jido para reflejar la API real de
+> `jido ~> 2.3` (`Agent`/`cmd/2`, `Action`, `Signal`, `Directive`, `AgentServer`,
+> `signal_routes`) en vez del diseño especulativo original (`Workflow`, `handle_directive/2`,
+> `receive` bloqueante). Implementación mínima funcionando end-to-end en `elixir/sernac_jido/`
+> (Días 1-3 parciales): persistencia, Agent + Actions + LiveView de chat sin LLM ni browser
+> automation todavía (Días 2 y 4 pendientes).

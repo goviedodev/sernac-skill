@@ -1,0 +1,16 @@
+services:
+  sernac-skill:
+    image: postgres:16-alpine
+    container_name: sernac-skill
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sernac}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sernac_dev_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-sernac_reclamos_dev}
+    ports:
+      - "5432:5432"
+    volumes:
+      - sernac_skill_pgdata:/var/lib/postgresql/data
+
+volumes:
+  sernac_skill_pgdata:

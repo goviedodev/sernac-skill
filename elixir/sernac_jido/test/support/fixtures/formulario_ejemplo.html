@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!--
+  Página de prueba para ejercitar priv/scripts/inventario.js sin tocar el portal real
+  del SERNAC. Reproduce las formas que el SKILL.md describe para el formulario de
+  reclamo: campos con name, campos que solo tienen id, un select con opciones, un
+  campo obligatorio, y etiquetas asociadas tanto por `for` como por anidamiento.
+
+  No pretende imitar el portal real ni sus selectores: existe para verificar que la
+  extracción encuentra y describe correctamente cada tipo de campo.
+-->
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Formulario de prueba</title>
+  </head>
+  <body>
+    <h1>Formulario de reclamo (ejemplo)</h1>
+
+    <form>
+      <label for="empresa">Empresa o proveedor</label>
+      <input type="text" name="empresa" id="empresa" required placeholder="Nombre de la empresa" />
+
+      <label>
+        Producto o servicio
+        <input type="text" name="producto" />
+      </label>
+
+      <label for="fecha">Fecha de ocurrencia</label>
+      <input type="date" name="fecha" id="fecha" required />
+
+      <label for="monto">Monto reclamado</label>
+      <input type="number" name="monto" id="monto" />
+
+      <label for="descripcion">Descripción del problema</label>
+      <textarea name="descripcion" id="descripcion" required></textarea>
+
+      <label for="comunicacion">¿Se contactó antes con la empresa?</label>
+      <select name="comunicacion_previa" id="comunicacion">
+        <option value="">Seleccione</option>
+        <option value="si">Sí</option>
+        <option value="no">No</option>
+      </select>
+
+      <!-- Campo sin name: se debe poder seleccionar por id -->
+      <label for="solo-id">Campo sin atributo name</label>
+      <input type="text" id="solo-id" />
+
+      <!-- No debe aparecer en el inventario -->
+      <input type="hidden" name="token_csrf" value="no-deberia-aparecer" />
+      <input type="text" name="campo_oculto" style="display: none" />
+
+      <input type="file" name="adjuntos" aria-label="Adjuntar documentos" />
+
+      <button type="submit">Enviar reclamo</button>
+    </form>
+
+    <a href="/ayuda">Necesito ayuda</a>
+  </body>
+</html>

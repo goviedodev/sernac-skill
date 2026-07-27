@@ -1,0 +1,14 @@
+{
+  "name": "sernac-browser",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Automatización del portal SERNAC con Playwright, invocada desde Sernac.Browser.Bridge",
+  "type": "commonjs",
+  "scripts": {
+    "descubrir": "node descubrir.js",
+    "postinstall": "playwright install chromium"
+  },
+  "dependencies": {
+    "playwright": "^1.62.0"
+  }
+}
