@@ -120,6 +120,21 @@ function crearIntentador(registrar) {
 }
 
 /**
+ * Abre la tarjeta de una categoría en la cuadrícula. NO reconstruye un selector a partir
+ * del texto ya capturado (`clic.texto`): `inventario.js` lo trunca a 80 caracteres, y el
+ * texto real de cada tarjeta suma el nombre de la categoría más su descripción de
+ * ejemplo — fácil que supere ese límite y quede recortado, con lo que un match EXACTO
+ * (`:text-is()`) contra ese texto truncado nunca matchea nada. En cambio se busca por
+ * substring (`:has-text()`) usando el nombre corto que ya identificó la tarjeta.
+ */
+async function abrirCategoria(page, nombreBuscado, clic) {
+  const selector = `${clic.tag}:has-text(${JSON.stringify(nombreBuscado)})`;
+  await page.locator(selector).first().click({ timeout: ESPERA_CORTA });
+  await page.waitForSelector("textarea", { timeout: ESPERA_CORTA });
+  await page.waitForTimeout(1000);
+}
+
+/**
  * Sale del formulario de una categoría y espera a que la cuadrícula de categorías
  * vuelva a estar en pantalla, para poder seguir con la próxima. No asume un selector
  * fijo de "volver" (el portal es dinámico): si hay un botón con ese tipo de texto lo usa,
@@ -261,6 +276,7 @@ module.exports = {
   volcar,
   crearRegistrador,
   crearIntentador,
+  abrirCategoria,
   volverACategorias,
   loginYHastaCategorias,
 };

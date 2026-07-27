@@ -25,7 +25,6 @@ const { chromium } = require("playwright");
 const {
   CATEGORIAS,
   CAPTURAS,
-  ESPERA_CORTA,
   log,
   coincide,
   slug,
@@ -33,6 +32,7 @@ const {
   volcar,
   crearRegistrador,
   crearIntentador,
+  abrirCategoria,
   volverACategorias,
   loginYHastaCategorias,
 } = require("./portal");
@@ -84,11 +84,9 @@ async function main() {
     for (const { categoria, clic } of aVisitar) {
       log(`─ ${categoria} ${"─".repeat(Math.max(0, 60 - categoria.length))}`);
 
-      const abrio = await intentar(page, `abrir "${categoria}"`, async () => {
-        await page.click(`:text-is(${JSON.stringify(clic.texto)})`, { timeout: ESPERA_CORTA });
-        await page.waitForSelector("textarea", { timeout: ESPERA_CORTA });
-        await page.waitForTimeout(1000);
-      });
+      const abrio = await intentar(page, `abrir "${categoria}"`, () =>
+        abrirCategoria(page, categoria, clic)
+      );
 
       if (abrio) {
         pantallas.formularios[categoria] = await volcar(page, `05-formulario-${slug(categoria)}`);
