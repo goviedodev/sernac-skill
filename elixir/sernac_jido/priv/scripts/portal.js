@@ -213,18 +213,30 @@ async function loginYHastaCategorias(page, pantallas, intentar, registrar) {
 
   // Pasos del dashboard: verificados en SKILL.md, pero por texto visible (frágil).
   // Si alguno falla, el inventario del dashboard ya quedó guardado arriba.
-  await intentar(page, 'clic en "Reclamo"', async () => {
-    await page.click('button:has-text("Reclamo")', { timeout: ESPERA_CORTA });
+  //
+  // "Reclamo" es un <a> con href real (confirmado inventariando el dashboard real, no
+  // un <button> como se había asumido) — se navega directo por esa razón, igual que
+  // PORTAL_CONSUMIDOR más arriba, en vez de depender del clic.
+  await intentar(page, 'ir a "Reclamo"', async () => {
+    const href = await page
+      .locator('a[href*="a=reclamo"]')
+      .first()
+      .getAttribute("href", { timeout: ESPERA_CORTA });
+    if (!href) throw new Error('no se encontró ningún link a "a=reclamo"');
+    await page.goto(new URL(href, page.url()).toString(), { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(2000);
   });
 
+  // El dashboard trae un botón "Ingresar" idéntico por cada tarjeta de categoría (7 en
+  // la práctica) — .first() evita que Playwright tire "strict mode violation" por
+  // ambigüedad; alcanza porque después de "ir a Reclamo" el que importa es el primero.
   await intentar(page, 'clic en "Ingresar"', async () => {
-    await page.click('button:has-text("Ingresar")', { timeout: ESPERA_CORTA });
+    await page.locator('button:has-text("Ingresar")').first().click({ timeout: ESPERA_CORTA });
     await page.waitForTimeout(2000);
   });
 
   await intentar(page, 'aceptar términos', async () => {
-    await page.click('button:has-text("Acepto y continuar")', { timeout: ESPERA_CORTA });
+    await page.locator('button:has-text("Acepto y continuar")').first().click({ timeout: ESPERA_CORTA });
     await page.waitForTimeout(2000);
   });
 
