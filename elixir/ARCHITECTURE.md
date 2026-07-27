@@ -543,15 +543,36 @@ Puente con Node.js/Playwright para inspeccionar la estructura real del portal SE
 ```
 priv/scripts/
 ├── package.json
-├── inventario.js           ← extrae la estructura de una pantalla (implementado)
-├── descubrir.js            ← recorre el portal y anota selectores reales (implementado)
-└── inventariar_archivo.js  ← aplica el inventario a una página local (implementado)
+├── portal.js               ← login/navegación compartidos por los scripts de abajo (implementado)
+├── inventario.js            ← extrae la estructura de una pantalla (implementado)
+├── descubrir.js             ← recorre el portal y anota selectores reales (implementado)
+├── fill_form.js             ← experimento de llenado, nunca clickea enviar (implementado)
+└── inventariar_archivo.js   ← aplica el inventario a una página local (implementado)
 ```
 
-No hay `fill_form.js` ni `submit_reclamo.js`: automatizar el llenado y envío del formulario
-es justamente lo que se descartó (ver el diagrama de estados más arriba). `descubrir.js` se
-conserva porque documenta selectores reales del portal — útil como referencia aunque nadie
-los use para automatizar todavía.
+No hay `submit_reclamo.js`: enviar el formulario de verdad sigue siendo lo que se descartó
+(ver el diagrama de estados más arriba). `fill_form.js` es un experimento, no el primer paso
+de retomar esa automatización — ver "Experimento: detección de bot post-login" más abajo
+para qué responde y qué límite tiene.
+
+### Experimento: detección de bot post-login
+
+El login siempre lo hace la persona, con su RUT y clave reales, en la página oficial de
+ClaveÚnica — eso no cambia. La pregunta abierta era otra: una vez que la sesión ya está
+autenticada por un humano, ¿el portal igual nota que lo que sigue (completar el
+formulario) lo hace un script? No es algo que se responda razonando, así que
+`fill_form.js` lo prueba:
+
+    mix sernac.experimento_llenado "Telecomunicaciones"
+
+Llena los campos vacíos de una categoría con datos de prueba bien marcados
+(`*** PRUEBA AUTOMATIZADA — NO ES UN RECLAMO REAL ***`), sin tocar los que el portal ya
+prellenó con datos reales de la sesión. Después **se detiene**: reporta si apareció un
+captcha nuevo, si el botón de envío quedó habilitado, y si el texto de la pantalla sugiere
+algún bloqueo — pero **nunca clickea ese botón**. El navegador queda abierto para que la
+persona lo revise; enviar el reclamo de prueba (o no) es una decisión suya, con un clic
+suyo. Mismo principio que llevó a no automatizar `submit` en el flujo real: la app puede
+mirar la pantalla, pero no decide por la persona.
 
 ### Por qué primero descubrir y no automatizar directo
 
