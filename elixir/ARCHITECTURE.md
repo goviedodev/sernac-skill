@@ -195,7 +195,11 @@ defmodule Sernac.LLM do
     fecha: [type: :string, doc: "Fecha del incidente, como texto libre"],
     descripcion: [type: :string, doc: "Descripción del problema"],
     solicitud: [type: :string, doc: "Qué solución pide el usuario"],
-    monto: [type: :integer, doc: "Monto en pesos chilenos involucrado, 0 si no aplica"]
+    monto: [type: :integer, doc: "Monto en pesos chilenos involucrado, 0 si no aplica"],
+    # No está en @campos: es una sugerencia opcional (una de los 6 mercados reales de
+    # la cuadrícula del portal, ver "Experimento: detección de bot post-login" más
+    # abajo), no un dato obligatorio — si el modelo no está seguro, queda en nil.
+    mercado: [type: :string, doc: "Categoría del portal SERNAC que mejor calza, o vacío"]
   ]
 
   @impl true
@@ -688,6 +692,14 @@ elixir/sernac_jido/
 > muestra junto al borrador en la misma pantalla de aprobación (`resumen_datos/1` en
 > `ReclamoLive`). Un paso aparte habría agregado un clic sin agregar información.
 >
+> El mismo `extract_reclamo_data/2` que arma el borrador también sugiere a cuál de los 6
+> mercados reales del portal pertenece el reclamo (`datos[:mercado]`, ver el schema en
+> `Sernac.LLM` más arriba) — se muestra en el resumen y de nuevo en `:para_presentar`,
+> junto al link al portal, para que la persona sepa qué tarjeta clickear sin tener que
+> adivinar. Es una sugerencia, nunca una certeza: si el modelo no está seguro queda en
+> nil y no se muestra nada. El heurístico por palabras clave de `identificarMercado/1`
+> en `priv/scripts/portal.js` resuelve lo mismo del lado de los scripts de Node — las
+> dos listas de mercados deben mantenerse sincronizadas a mano.
 > Tampoco existen `login_claveunica.ex`, `navigate_reclamo.ex`, `fill_form.ex`, `submit.ex` ni
 > `show_result.ex` del plan original: esa automatización de browser se descartó a favor del
 > paso manual `para_presentar` + `registrar_folio.ex` (ver el diagrama de estados y "Browser

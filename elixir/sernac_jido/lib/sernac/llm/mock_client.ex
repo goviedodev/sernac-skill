@@ -17,7 +17,8 @@ defmodule Sernac.LLM.MockClient do
       fecha: nil,
       descripcion: relato,
       solicitud: nil,
-      monto: nil
+      monto: nil,
+      mercado: nil
     }
 
     {:ok,

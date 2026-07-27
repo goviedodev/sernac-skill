@@ -21,17 +21,44 @@ defmodule Sernac.LLM do
 
   @campos [:empresa, :producto, :fecha, :descripcion, :solicitud, :monto]
 
+  # Los mismos 6 mercados reales de la cuadrícula del portal, confirmados con su HTML —
+  # ver MERCADOS en priv/scripts/portal.js (mantener ambas listas sincronizadas a mano).
+  # No es un campo obligatorio (no está en @campos): es una sugerencia opcional que se
+  # muestra en :para_presentar para ayudar a elegir la tarjeta correcta, nunca una
+  # certeza — la persona sigue siendo quien confirma la categoría en el portal.
+  @mercados [
+    {"No me hostiguen cobranzas",
+     "Ej: cuando le hostigan por una deuda ya pagada, que es de otra persona, que ya fue " <>
+       "notificada judicialmente o se encuentra en la Superintendencia de Insolvencia y Reemprendimiento."},
+    {"Telecomunicaciones", "Ej: telefonía fija, móvil, internet, TV cable, etc."},
+    {"Tarjetas, créditos, seguros, etc.",
+     "Ej: bancos, tarjetas bancarias, cajas de compensación, seguros, etc."},
+    {"Comercio, tiendas, supermercados",
+     "Ej: grandes tiendas, minimercados, hipermercados, comercio en general."},
+    {"Servicios básicos", "Ej: empresas de electricidad, agua, gas."},
+    {"Otros", "Ej: instituciones de educación, empresas de entretención, turismo, etc."}
+  ]
+
   @extract_schema [
     empresa: [type: :string, doc: "Nombre de la empresa reclamada"],
     producto: [type: :string, doc: "Producto o servicio involucrado"],
     fecha: [type: :string, doc: "Fecha del incidente, como texto libre"],
     descripcion: [type: :string, doc: "Descripción del problema"],
     solicitud: [type: :string, doc: "Qué solución pide el usuario"],
-    monto: [type: :integer, doc: "Monto en pesos chilenos involucrado, 0 si no aplica"]
+    monto: [type: :integer, doc: "Monto en pesos chilenos involucrado, 0 si no aplica"],
+    mercado: [
+      type: :string,
+      doc:
+        "La categoría del portal SERNAC que mejor calza, EXACTAMENTE una de: " <>
+          Enum.map_join(@mercados, " | ", &elem(&1, 0)) <> ". Vacío si no está claro."
+    ]
   ]
 
   @doc "Los campos que debe tener un reclamo completo, en el orden en que se piden."
   def campos, do: @campos
+
+  @doc "Las etiquetas válidas de mercado del portal SERNAC, en el orden real de la cuadrícula."
+  def mercados, do: Enum.map(@mercados, &elem(&1, 0))
 
   @doc false
   def client, do: Application.get_env(:sernac_jido, :llm_client, __MODULE__)
@@ -42,6 +69,11 @@ defmodule Sernac.LLM do
     Sos un asistente que ayuda a preparar un reclamo formal ante el SERNAC (Chile).
     Extraé los siguientes datos del relato del usuario. Si un dato no se menciona,
     dejalo como null — no inventes información que no esté en el relato.
+
+    Además, elegí a cuál de estas categorías del portal SERNAC pertenece el reclamo
+    (usá el nombre EXACTO tal cual aparece acá, o dejalo vacío si no está claro):
+
+    #{Enum.map_join(@mercados, "\n", fn {etiqueta, ejemplo} -> "- #{etiqueta}: #{ejemplo}" end)}
 
     Datos ya conocidos (conservalos si el relato no los contradice): #{inspect(datos_previos)}
 
@@ -75,6 +107,7 @@ defmodule Sernac.LLM do
       for campo <- @campos, into: %{} do
         {campo, limpiar(Map.get(object, Atom.to_string(campo)))}
       end
+      |> Map.put(:mercado, normalizar_mercado(Map.get(object, "mercado")))
 
     Map.merge(nuevo, datos_previos, fn _campo, nuevo_valor, previo ->
       if vacio?(previo), do: nuevo_valor, else: previo
@@ -83,6 +116,19 @@ defmodule Sernac.LLM do
 
   defp limpiar(valor) when valor in [nil, "", "null"], do: nil
   defp limpiar(valor), do: valor
+
+  # El modelo puede desviarse un poco de la lista (mayúsculas, espacios) aunque el prompt
+  # pida el nombre exacto — se compara sin distinguir mayúsculas/espacios, y si no matchea
+  # ninguna etiqueta conocida se descarta a nil en vez de quedarse con un valor inventado.
+  defp normalizar_mercado(valor) when valor in [nil, "", "null"], do: nil
+
+  defp normalizar_mercado(valor) do
+    buscado = valor |> to_string() |> String.trim() |> String.downcase()
+
+    Enum.find_value(@mercados, fn {etiqueta, _ejemplo} ->
+      if String.downcase(etiqueta) == buscado, do: etiqueta
+    end)
+  end
 
   @impl true
   def draft_text(datos) do

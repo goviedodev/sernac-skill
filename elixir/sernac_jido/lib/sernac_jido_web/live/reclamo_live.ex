@@ -198,6 +198,7 @@ defmodule SernacWeb.ReclamoLive do
               mensajes={@mensajes}
               texto={@texto}
               error_folio={@error_folio}
+              datos={@datos}
             />
           </div>
         </section>
@@ -278,7 +279,8 @@ defmodule SernacWeb.ReclamoLive do
       {"Empresa", datos[:empresa]},
       {"Producto o servicio", datos[:producto]},
       {"Fecha", datos[:fecha]},
-      {"Monto", formatear_monto(datos[:monto])}
+      {"Monto", formatear_monto(datos[:monto])},
+      {"Categoría sugerida", datos[:mercado]}
     ]
     |> Enum.map(fn {etiqueta, valor} -> {etiqueta, valor || "—"} end)
   end
@@ -340,6 +342,7 @@ defmodule SernacWeb.ReclamoLive do
   attr :mensajes, :list, required: true
   attr :texto, :string, required: true
   attr :error_folio, :string, required: true
+  attr :datos, :map, required: true
 
   defp acciones(%{step: :esperando_relato} = assigns) do
     ~H"""
@@ -423,6 +426,11 @@ defmodule SernacWeb.ReclamoLive do
           </span>
           <div class="space-y-2">
             <p>Entrá al portal con tu ClaveÚnica y pegá el texto en el formulario.</p>
+            <p :if={@datos[:mercado]} class="text-xs text-base-content/70">
+              Categoría sugerida en el portal:
+              <span class="font-semibold text-base-content">{@datos[:mercado]}</span>
+              — confirmala vos, es una sugerencia, no una certeza.
+            </p>
             <a
               href="https://www.sernac.cl/app/consumidor/"
               target="_blank"
