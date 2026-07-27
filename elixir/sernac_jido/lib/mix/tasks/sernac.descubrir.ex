@@ -6,6 +6,7 @@ defmodule Mix.Tasks.Sernac.Descubrir do
   pantalla, para poder escribir el llenado del formulario con selectores verificados.
 
       mix sernac.descubrir
+      mix sernac.descubrir --solo "Telecomunicaciones,Salud"
 
   Hace falta porque el `SKILL.md` marca los selectores del formulario como *"observados
   visualmente, no se verificaron los name/ID exactos"*. Automatizar sobre esos selectores
@@ -15,8 +16,9 @@ defmodule Mix.Tasks.Sernac.Descubrir do
 
   El navegador se abre y avanza solo hasta la pantalla de ClaveÚnica. Ahí **se detiene**:
   escribís tu RUT y tu clave vos, en el navegador. La aplicación nunca ve tus
-  credenciales. Después sigue solo hasta la pantalla de categorías, donde vuelve a
-  detenerse para que elijas la que corresponde a tu caso.
+  credenciales. Después sigue solo, sin más pausas: recorre todas las categorías de la
+  cuadrícula (o las que pases con `--solo`), inventaria el formulario de cada una y vuelve
+  a la cuadrícula para seguir con la próxima.
 
   Al terminar deja el detalle en `priv/scripts/descubrimiento.json` y capturas de cada
   pantalla en `priv/scripts/capturas/`.
@@ -29,13 +31,14 @@ defmodule Mix.Tasks.Sernac.Descubrir do
   @salida "descubrimiento.json"
 
   @impl Mix.Task
-  def run(_args) do
+  def run(args) do
     Mix.Task.run("app.config")
     {:ok, _} = Application.ensure_all_started(:jason)
 
-    intro()
+    categorias = categorias_pedidas(args)
+    intro(categorias)
 
-    case Bridge.ejecutar("descubrir.js") do
+    case Bridge.ejecutar("descubrir.js", List.wrap(categorias)) do
       {:ok, resultado} ->
         guardar(resultado)
         resumen(resultado)
@@ -60,7 +63,10 @@ defmodule Mix.Tasks.Sernac.Descubrir do
     end
   end
 
-  defp intro do
+  defp categorias_pedidas(["--solo", csv | _]), do: csv
+  defp categorias_pedidas(_args), do: nil
+
+  defp intro(categorias) do
     Mix.shell().info("""
 
     #{IO.ANSI.bright()}Descubrimiento del portal SERNAC#{IO.ANSI.reset()}
@@ -69,9 +75,12 @@ defmodule Mix.Tasks.Sernac.Descubrir do
     las escribís vos, en el navegador — esta aplicación no las ve ni las guarda.
 
     No se va a enviar ningún reclamo: solo se recorre el portal para anotar
-    cómo se llaman los campos del formulario.
+    cómo se llaman los campos del formulario#{si_hay_filtro(categorias)}.
     """)
   end
+
+  defp si_hay_filtro(nil), do: " de cada categoría"
+  defp si_hay_filtro(csv), do: " de: #{csv}"
 
   # Correr esto por SSH es lo normal en este proyecto, y por SSH no hay $DISPLAY. En vez
   # del volcado de Playwright, se explican las tres salidas posibles.
@@ -110,23 +119,31 @@ defmodule Mix.Tasks.Sernac.Descubrir do
     Mix.shell().info("\nDetalle completo: #{ruta}")
   end
 
-  defp resumen(%{"pantallas" => pantallas} = resultado) do
+  defp resumen(%{"pantallas" => %{"formularios" => formularios}} = resultado)
+       when map_size(formularios) > 0 do
     pasos(resultado)
 
-    case pantallas do
-      %{"formulario" => %{"campos" => campos}} when campos != [] ->
-        Mix.shell().info("\n#{IO.ANSI.bright()}Campos reales del formulario#{IO.ANSI.reset()}\n")
+    Mix.shell().info("\n#{IO.ANSI.bright()}Campos reales por categoría#{IO.ANSI.reset()}\n")
+
+    Enum.each(formularios, fn
+      {categoria, %{"campos" => campos}} when campos != [] ->
+        Mix.shell().info("\n#{IO.ANSI.bright()}— #{categoria} —#{IO.ANSI.reset()}")
         Enum.each(campos, &campo/1)
 
-        Mix.shell().info("""
+      {categoria, _sin_campos} ->
+        Mix.shell().info("\n— #{categoria} — no se llegó a inventariar (revisá las capturas)")
+    end)
 
-        Con esto ya se puede escribir el llenado del formulario con selectores ciertos,
-        en vez de los tentativos que trae el SKILL.md.
-        """)
+    Mix.shell().info("""
 
-      _ ->
-        Mix.shell().info("\nNo se llegó a inventariar el formulario. Revisá las capturas.")
-    end
+    Con esto ya se puede escribir el llenado del formulario con selectores ciertos,
+    en vez de los tentativos que trae el SKILL.md.
+    """)
+  end
+
+  defp resumen(%{"pantallas" => _pantallas} = resultado) do
+    pasos(resultado)
+    Mix.shell().info("\nNo se llegó a inventariar ninguna categoría. Revisá las capturas.")
   end
 
   defp resumen(resultado), do: pasos(resultado)

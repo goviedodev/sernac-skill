@@ -10,10 +10,16 @@
 // ClaveÚnica y espera a que vuelvas autenticado. El RUT y la clave los escribís vos,
 // en el navegador real.
 //
+// Después del login, recorre TODAS las categorías de la cuadrícula (o el subconjunto
+// pedido) en una sola sesión: entra a cada una, inventaria su formulario, y vuelve a la
+// cuadrícula para seguir con la próxima. No hace falta que la persona elija una — ya no
+// hay una segunda pausa humana.
+//
 // stdout = solo el JSON del resultado (lo consume Sernac.Browser.Bridge)
 // stderr = progreso legible para la persona que está mirando la terminal
 //
 //   node descubrir.js
+//   node descubrir.js "Telecomunicaciones,Salud"   ← limita a esas categorías
 
 const { chromium } = require("playwright");
 const path = require("path");
@@ -21,11 +27,47 @@ const fs = require("fs");
 const { inventario } = require("./inventario");
 
 const PORTAL = "https://www.sernac.cl/portal/617/w3-propertyvalue-518.html";
-const ESPERA_HUMANO = 5 * 60 * 1000; // login, captcha y 2FA los resuelve la persona
+const ESPERA_HUMANO = 5 * 60 * 1000; // login y captcha los resuelve la persona
 const ESPERA_CORTA = 15 * 1000;
 const CAPTURAS = path.join(__dirname, "capturas");
 
+// Categorías tal como las lista el SKILL.md (sección "Mercados / Categorías de reclamo").
+// El texto real en pantalla puede venir recortado o con otra tilde: coincide/1 compara
+// normalizado y en ambas direcciones, no exige que sea idéntico.
+const CATEGORIAS = [
+  "No me hostiguen (Cobranzas)",
+  "Incumplimiento de contrato",
+  "Productos financieros",
+  "Telecomunicaciones",
+  "Servicios básicos",
+  "Comercio/Retail",
+  "Automotriz",
+  "Turismo",
+  "Salud",
+  "Educación",
+  "Vivienda",
+  "Otros",
+];
+
 const log = (msg) => process.stderr.write(`${msg}\n`);
+
+const normalizar = (s) =>
+  (s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+
+const coincide = (texto, categoria) => {
+  const a = normalizar(texto);
+  const b = normalizar(categoria);
+  return a.length > 0 && b.length > 0 && (a.includes(b) || b.includes(a));
+};
+
+const slug = (texto) =>
+  normalizar(texto)
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
 
 const pasos = [];
 // A nivel de módulo para que el reporte final se emita aunque main() termine por error.
@@ -67,6 +109,37 @@ async function intentar(page, nombre, accion) {
     registrar(nombre, "falla", { detalle: error.message.split("\n")[0] });
     return false;
   }
+}
+
+/**
+ * Sale del formulario de una categoría y espera a que la cuadrícula de categorías
+ * vuelva a estar en pantalla, para poder seguir con la próxima. No asume un selector
+ * fijo de "volver" (el portal es dinámico): si hay un botón con ese tipo de texto lo usa,
+ * y si no, recurre a la navegación del historial del navegador.
+ */
+async function volverACategorias(page, textosConocidos) {
+  const boton = page
+    .locator(
+      'button:has-text("Volver"), a:has-text("Volver"), ' +
+        'button:has-text("Atrás"), a:has-text("Atrás"), ' +
+        'button:has-text("Cancelar"), a:has-text("Cancelar")'
+    )
+    .first();
+
+  if (await boton.count()) {
+    await boton.click();
+  } else {
+    await page.goBack();
+  }
+
+  // Se espera por el texto REAL que ya vimos en la cuadrícula (no el nombre canónico
+  // del SKILL.md, que puede venir recortado en pantalla) — es la señal de que volvimos.
+  await page.waitForFunction(
+    (textos) => textos.some((t) => document.body.innerText.includes(t)),
+    textosConocidos,
+    { timeout: ESPERA_CORTA }
+  );
+  await page.waitForTimeout(500);
 }
 
 /**
@@ -154,21 +227,59 @@ async function main() {
     pantallas.categorias = await volcar(page, "04-categorias");
     log(`\n  Categorías: ${pantallas.categorias.clickeables.length} elementos clickeables\n`);
 
-    // ── Segunda pausa: la categoría la elige la persona (depende de su caso) ──
-    log("─".repeat(68));
-    log("  Elegí en el navegador la categoría que corresponde a tu reclamo.");
-    log("  Cuando se abra el formulario, anoto su estructura y termino.");
-    log("─".repeat(68) + "\n");
+    const filtro = process.argv[2]
+      ? process.argv[2].split(",").map((s) => s.trim()).filter(Boolean)
+      : null;
 
-    try {
-      await page.waitForSelector("textarea", { timeout: ESPERA_HUMANO });
-      await page.waitForTimeout(2000);
-      registrar("formulario abierto", "ok", { url: page.url() });
-      pantallas.formulario = await volcar(page, "05-formulario");
-      log(`\n  Formulario: ${pantallas.formulario.campos.length} campos encontrados\n`);
-    } catch {
-      registrar("formulario", "falla", { detalle: "no apareció ningún textarea" });
-      pantallas.formulario = await volcar(page, "05-sin-formulario");
+    const objetivo = filtro
+      ? CATEGORIAS.filter((cat) => filtro.some((f) => coincide(cat, f)))
+      : CATEGORIAS;
+
+    // Empareja cada categoría objetivo con lo que realmente aparece clickeable en
+    // pantalla: el texto exacto puede venir recortado o con otra tilde (coincide/1
+    // compara normalizado y en ambas direcciones).
+    const aVisitar = objetivo
+      .map((categoria) => ({
+        categoria,
+        clic: pantallas.categorias.clickeables.find((c) => coincide(c.texto, categoria)),
+      }))
+      .filter((c) => c.clic);
+
+    const sinEncontrar = objetivo.filter((cat) => !aVisitar.some((v) => v.categoria === cat));
+    if (sinEncontrar.length > 0) {
+      log(`  No aparecen en pantalla: ${sinEncontrar.join(", ")}\n`);
+    }
+
+    log(`  Recorriendo ${aVisitar.length} categoría(s)…\n`);
+    pantallas.formularios = {};
+
+    for (const { categoria, clic } of aVisitar) {
+      log(`─ ${categoria} ${"─".repeat(Math.max(0, 60 - categoria.length))}`);
+
+      const abrio = await intentar(page, `abrir "${categoria}"`, async () => {
+        await page.click(`:text-is(${JSON.stringify(clic.texto)})`, { timeout: ESPERA_CORTA });
+        await page.waitForSelector("textarea", { timeout: ESPERA_CORTA });
+        await page.waitForTimeout(1000);
+      });
+
+      if (abrio) {
+        pantallas.formularios[categoria] = await volcar(page, `05-formulario-${slug(categoria)}`);
+        log(`    ${pantallas.formularios[categoria].campos.length} campos encontrados\n`);
+      } else {
+        pantallas.formularios[categoria] = await volcar(page, `05-sin-formulario-${slug(categoria)}`);
+      }
+
+      const volvio = await intentar(page, `volver a categorías desde "${categoria}"`, () =>
+        volverACategorias(
+          page,
+          aVisitar.map((v) => v.clic.texto)
+        )
+      );
+
+      if (!volvio) {
+        log("\n  No se pudo volver a la pantalla de categorías: se corta acá el recorrido.\n");
+        break;
+      }
     }
 
     return { ok: true };
