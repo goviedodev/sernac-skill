@@ -12,6 +12,10 @@ defmodule Sernac.Application do
       Sernac.Repo,
       {DNSCluster, query: Application.get_env(:sernac_jido, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Sernac.PubSub},
+      # Ubica la sesión de navegador de cada reclamo por el id de su agente, para que la
+      # respuesta de la persona encuentre el proceso dueño del Port sin tener que pasear
+      # pids por dentro de los Signals (ver Sernac.Browser.Sesion).
+      {Registry, keys: :unique, name: Sernac.Browser.Registry},
       Sernac.Jido,
       # Start a worker by calling: Sernac.Worker.start_link(arg)
       # {Sernac.Worker, arg},

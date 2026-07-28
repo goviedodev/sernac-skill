@@ -61,6 +61,17 @@ defmodule Sernac.Browser.BridgeTest do
       refute "campo_oculto" in nombres, "un campo con display:none no debería aparecer"
     end
 
+    # El portal SERNAC oculta así sus campos condicionales: el input tiene display propio
+    # normal, pero un ancestro está en display:none. Mirar solo el estilo del propio
+    # elemento los daba por visibles, y el agente terminaba preguntando por campos que la
+    # persona nunca ve ("Sucursal", "Canal de venta").
+    test "descarta un campo cuyo contenedor está oculto", %{campos: campos} do
+      nombres = Enum.map(campos, & &1["name"])
+
+      refute "campo_en_div_oculto" in nombres,
+             "un campo dentro de un contenedor display:none no debería aparecer"
+    end
+
     test "asocia la etiqueta tanto por 'for' como por anidamiento", %{campos: campos} do
       empresa = Enum.find(campos, &(&1["name"] == "empresa"))
       producto = Enum.find(campos, &(&1["name"] == "producto"))

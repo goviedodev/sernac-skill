@@ -38,4 +38,8 @@ async function main() {
   }
 }
 
-main().then((codigo) => process.exit(codigo));
+// No usar process.exit() acá: corta la escritura a stdout antes de que el pipe termine
+// de flushear si el JSON es grande (ver mismo comentario en descubrir.js/submit_reclamo.js).
+main().then((codigo) => {
+  process.exitCode = codigo;
+});

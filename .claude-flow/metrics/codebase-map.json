@@ -1,11 +1,11 @@
 {
-  "timestamp": "2026-07-27T21:07:51.423Z",
-  "projectRoot": "/home/goviedo/proyectos/sernac-skill",
+  "timestamp": "2026-07-28T03:23:21.615Z",
+  "projectRoot": "/home/goviedo/proyectos/sernac",
   "structure": {
     "hasPackageJson": false,
     "hasTsConfig": false,
     "hasClaudeConfig": true,
     "hasClaudeFlow": true
   },
-  "scannedAt": 1785186471424
+  "scannedAt": 1785209001615
 }

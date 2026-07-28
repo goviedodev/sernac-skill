@@ -1,55 +1,55 @@
 {
   "running": true,
-  "startedAt": "2026-07-27T16:09:23.839Z",
+  "startedAt": "2026-07-27T21:24:10.752Z",
   "workers": {
     "map": {
-      "runCount": 144,
-      "successCount": 144,
+      "runCount": 169,
+      "successCount": 169,
       "failureCount": 0,
-      "averageDurationMs": 11.284722222222221,
-      "lastRun": "2026-07-27T21:09:27.456Z",
-      "lastStartedAt": "2026-07-27T21:09:27.434Z",
-      "nextRun": "2026-07-27T21:24:27.327Z",
+      "averageDurationMs": 10.822485207100595,
+      "lastRun": "2026-07-28T03:24:27.847Z",
+      "lastStartedAt": "2026-07-28T03:24:27.836Z",
+      "nextRun": "2026-07-28T03:39:27.853Z",
       "isRunning": false
     },
     "audit": {
-      "runCount": 214,
-      "successCount": 214,
+      "runCount": 251,
+      "successCount": 251,
       "failureCount": 0,
-      "averageDurationMs": 11.612149532710282,
-      "lastRun": "2026-07-27T21:11:36.877Z",
-      "lastStartedAt": "2026-07-27T21:11:36.868Z",
-      "nextRun": "2026-07-27T21:21:36.882Z",
+      "averageDurationMs": 32.0239043824701,
+      "lastRun": "2026-07-28T03:26:16.935Z",
+      "lastStartedAt": "2026-07-28T03:26:16.925Z",
+      "nextRun": "2026-07-28T03:36:16.939Z",
       "isRunning": false
     },
     "optimize": {
-      "runCount": 143,
-      "successCount": 143,
+      "runCount": 168,
+      "successCount": 168,
       "failureCount": 0,
-      "averageDurationMs": 9.006993006993005,
-      "lastRun": "2026-07-27T21:13:24.302Z",
-      "lastStartedAt": "2026-07-27T21:13:24.296Z",
-      "nextRun": "2026-07-27T21:13:24.291Z",
+      "averageDurationMs": 10.130952380952376,
+      "lastRun": "2026-07-28T03:28:25.345Z",
+      "lastStartedAt": "2026-07-28T03:28:25.334Z",
+      "nextRun": "2026-07-28T03:43:25.349Z",
       "isRunning": false
     },
     "consolidate": {
-      "runCount": 72,
-      "successCount": 72,
+      "runCount": 84,
+      "successCount": 84,
       "failureCount": 0,
-      "averageDurationMs": 11.277777777777779,
-      "lastRun": "2026-07-27T21:09:27.411Z",
-      "lastStartedAt": "2026-07-27T21:09:27.380Z",
-      "nextRun": "2026-07-27T21:20:44.616Z",
+      "averageDurationMs": 11.190476190476188,
+      "lastRun": "2026-07-28T03:09:27.705Z",
+      "lastStartedAt": "2026-07-28T03:09:27.696Z",
+      "nextRun": "2026-07-28T03:39:27.711Z",
       "isRunning": false
     },
     "testgaps": {
-      "runCount": 107,
-      "successCount": 107,
+      "runCount": 126,
+      "successCount": 126,
       "failureCount": 0,
-      "averageDurationMs": 9.897196261682243,
-      "lastRun": "2026-07-27T21:09:27.469Z",
-      "lastStartedAt": "2026-07-27T21:09:27.445Z",
-      "nextRun": "2026-07-27T21:20:58.118Z",
+      "averageDurationMs": 9.96031746031746,
+      "lastRun": "2026-07-28T03:32:11.181Z",
+      "lastStartedAt": "2026-07-28T03:32:11.171Z",
+      "nextRun": "2026-07-28T03:32:11.170Z",
       "isRunning": false
     },
     "backup": {
@@ -63,13 +63,13 @@
       "isRunning": false
     },
     "harness": {
-      "runCount": 7,
-      "successCount": 7,
+      "runCount": 8,
+      "successCount": 8,
       "failureCount": 0,
-      "averageDurationMs": 86.14285714285714,
-      "lastRun": "2026-07-27T20:01:37.943Z",
-      "lastStartedAt": "2026-07-27T20:01:37.446Z",
-      "nextRun": "2026-07-28T01:20:58.068Z",
+      "averageDurationMs": 79.125,
+      "lastRun": "2026-07-28T02:01:37.975Z",
+      "lastStartedAt": "2026-07-28T02:01:37.945Z",
+      "nextRun": "2026-07-28T08:01:37.980Z",
       "isRunning": false
     },
     "predict": {
@@ -89,8 +89,8 @@
   },
   "config": {
     "autoStart": false,
-    "logDir": "/home/goviedo/proyectos/sernac-skill/elixir/sernac_jido/.claude-flow/logs",
-    "stateFile": "/home/goviedo/proyectos/sernac-skill/elixir/sernac_jido/.claude-flow/daemon-state.json",
+    "logDir": "/home/goviedo/proyectos/sernac/elixir/sernac_jido/.claude-flow/logs",
+    "stateFile": "/home/goviedo/proyectos/sernac/elixir/sernac_jido/.claude-flow/daemon-state.json",
     "maxConcurrent": 2,
     "workerTimeoutMs": 960000,
     "resourceThresholds": {
@@ -175,5 +175,5 @@
       }
     ]
   },
-  "savedAt": "2026-07-27T21:13:24.302Z"
+  "savedAt": "2026-07-28T03:32:11.181Z"
 }

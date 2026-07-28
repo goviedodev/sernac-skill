@@ -54,6 +54,13 @@ defmodule Sernac.LLM do
     ]
   ]
 
+  @opcion_schema [
+    valor: [
+      type: :string,
+      doc: "El identificador EXACTO de la opción elegida, o vacío si ninguna corresponde"
+    ]
+  ]
+
   @doc "Los campos que debe tener un reclamo completo, en el orden en que se piden."
   def campos, do: @campos
 
@@ -154,6 +161,53 @@ defmodule Sernac.LLM do
         error
     end
   end
+
+  @impl true
+  def mapear_opcion(respuesta, campo) do
+    opciones = campo["opciones"] || []
+
+    prompt = """
+    Una persona está completando un formulario de reclamo del SERNAC (Chile). El campo se
+    llama "#{campo["etiqueta"]}" y solo acepta una de estas opciones:
+
+    #{Enum.map_join(opciones, "\n", fn o -> "- #{o["valor"]}: #{o["texto"]}" end)}
+
+    La persona respondió:
+    \"\"\"
+    #{respuesta}
+    \"\"\"
+
+    Devolvé el identificador (la parte antes de los dos puntos) de la opción que mejor
+    represente su respuesta. Si ninguna corresponde razonablemente, devolvé vacío — es
+    preferible volver a preguntarle antes que elegir una opción equivocada, porque esto
+    queda registrado en un trámite legal a su nombre.
+    """
+
+    Logger.info("Sernac.LLM: llamando a #{@model} (mapear_opcion: #{campo["etiqueta"]})...")
+    inicio = System.monotonic_time(:millisecond)
+
+    with {:ok, response} <- ReqLLM.generate_object(@model, prompt, @opcion_schema),
+         {:ok, object} <- ReqLLM.Response.unwrap_object(response) do
+      log_respuesta_ok(response, inicio)
+      validar_opcion(Map.get(object, "valor"), opciones)
+    else
+      {:error, reason} = error ->
+        log_respuesta_error(reason, inicio)
+        error
+    end
+  end
+
+  # El modelo puede devolver algo que no está en la lista (alucinación, o el string "null"
+  # cuando no encontró ninguna). Solo se acepta un identificador que exista de verdad.
+  defp validar_opcion(valor, opciones) when is_binary(valor) do
+    limpio = String.trim(valor)
+
+    if Enum.any?(opciones, &(&1["valor"] == limpio)),
+      do: {:ok, limpio},
+      else: {:error, :sin_opcion_equivalente}
+  end
+
+  defp validar_opcion(_valor, _opciones), do: {:error, :sin_opcion_equivalente}
 
   defp log_respuesta_ok(response, inicio) do
     duracion_ms = System.monotonic_time(:millisecond) - inicio

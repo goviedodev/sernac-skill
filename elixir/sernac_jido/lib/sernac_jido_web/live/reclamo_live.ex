@@ -1,19 +1,34 @@
 defmodule SernacWeb.ReclamoLive do
   @moduledoc """
-  Conversación que recolecta los datos del reclamo (con LLM vía `Sernac.LLM`), redacta el
-  texto y lo deja pendiente de aprobación (ver `Sernac.Agents.ReclamoAgent`). No hay
-  automatización del portal: al aprobar, se le entrega a la persona el texto para copiar
-  y el enlace al portal, y vuelve a pegar acá el folio real que le dio SERNAC (ver
-  `Sernac.Actions.RegistrarFolio`).
+  La conversación completa: recolectar los datos del relato (con LLM vía `Sernac.LLM`),
+  redactar el texto, preguntar lo que el formulario del portal exige y el relato no dio
+  (`Sernac.Formularios`), y presentarlo. Ver `Sernac.Agents.ReclamoAgent` para la máquina
+  de estados.
 
-  El historial de mensajes vive solo acá, en los assigns del LiveView: es presentación,
-  no estado del reclamo. El Agent sigue siendo la única fuente de verdad del `step` y de
-  los datos recolectados.
+  ## Dos formas de hablar con el Agent, y por qué
+
+  Casi todo va por `Jido.AgentServer.call/3` **síncrono**: la persona hace algo, el Agent
+  responde, y el estado actualizado vuelve en la misma respuesta (`enviar_signal/4`).
+
+  Presentar el reclamo no puede funcionar así: tarda minutos, porque el login con
+  ClaveÚnica lo hace una persona a mano en el navegador que se abre. Ese único evento va
+  por `cast` (asíncrono) y lo que pasa después llega por **PubSub** a `handle_info/2` —
+  cada paso del navegador, cada pregunta que aparece, y el folio final. Es el mecanismo de
+  notificación asíncrona de Jido (`Directive.Emit` con dispatch a PubSub, ver
+  `Sernac.Notificaciones`), y es lo que permite mostrar el avance en vivo sin bloquear
+  esta pantalla.
+
+  La ClaveÚnica nunca pasa por acá: se escribe en el navegador que abre
+  `Sernac.Browser.Sesion`, no en esta pantalla.
+
+  El historial de mensajes vive solo acá, en los assigns: es presentación, no estado del
+  reclamo. El Agent sigue siendo la única fuente de verdad del `step` y de los datos.
   """
   use SernacWeb, :live_view
 
   alias Jido.Signal
   alias Sernac.Agents.ReclamoAgent
+  alias Sernac.Notificaciones
 
   # Las llamadas a Gemini ("thinking" incluido) pueden tardar más que el timeout por
   # defecto de AgentServer.call/3 (5s) — sobre todo con relatos largos.
@@ -35,8 +50,13 @@ defmodule SernacWeb.ReclamoLive do
         texto: "",
         folio: "",
         campo_pendiente: "",
+        campo_portal_pendiente: %{},
         datos: %{},
+        datos_portal: %{},
         error_folio: "",
+        progreso: [],
+        pregunta_en_vivo: nil,
+        error_presentacion: "",
         mensajes: [mensaje(:asistente, @saludo)]
       )
 
@@ -44,6 +64,9 @@ defmodule SernacWeb.ReclamoLive do
       if connected?(socket) do
         agent_id = "reclamo-#{socket.id}"
         {:ok, _pid} = Sernac.Jido.start_agent(ReclamoAgent, id: agent_id)
+        # Mientras el navegador presenta el reclamo, los cambios nacen del otro lado y no
+        # hay ningún `call` esperándolos: llegan por acá (ver Sernac.Notificaciones).
+        Phoenix.PubSub.subscribe(Sernac.PubSub, Notificaciones.topic(agent_id))
         assign(socket, agent_id: agent_id)
       else
         socket
@@ -51,6 +74,44 @@ defmodule SernacWeb.ReclamoLive do
 
     {:ok, socket}
   end
+
+  # Novedades del navegador: un paso que avanzó, una pregunta que apareció, el folio que
+  # devolvió el portal. Solo se pisan los assigns que el Signal trae — cada Action manda el
+  # subconjunto que cambió, no el estado entero.
+  @impl true
+  def handle_info(%Signal{type: tipo, data: datos}, socket) do
+    if tipo == Notificaciones.tipo() do
+      {:noreply, socket |> aplicar(datos) |> narrar(datos)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_info(_otro, socket), do: {:noreply, socket}
+
+  @asignables ~w(step progreso pregunta_en_vivo folio error_folio error_presentacion)a
+
+  defp aplicar(socket, datos) do
+    Enum.reduce(@asignables, socket, fn clave, acc ->
+      if Map.has_key?(datos, clave), do: assign(acc, clave, datos[clave]), else: acc
+    end)
+  end
+
+  # Se narran solo los hitos, no cada paso del navegador: el detalle ya se ve en la lista
+  # de progreso, y meterlo todo en el chat lo volvería ilegible.
+  defp narrar(socket, %{step: :listo}),
+    do: agregar_mensaje(socket, :asistente, "Listo. Guardé tu folio.")
+
+  defp narrar(socket, %{step: :pregunta_en_vivo, pregunta_en_vivo: pregunta}) do
+    agregar_mensaje(
+      socket,
+      :asistente,
+      "El formulario me pidió un dato que no habíamos hablado: " <>
+        pregunta_portal(pregunta["campo"] || %{})
+    )
+  end
+
+  defp narrar(socket, _datos), do: socket
 
   @impl true
   def terminate(_reason, socket) do
@@ -83,6 +144,53 @@ defmodule SernacWeb.ReclamoLive do
      |> enviar_signal("aprobar", %{})}
   end
 
+  # El formulario de un campo de lista cerrada trae dos entradas (ver `acciones/1`): lo que
+  # la persona escribió con sus palabras gana sobre el desplegable, porque si se tomó el
+  # trabajo de escribirlo es que ninguna opción la representaba.
+  def handle_event("responder_campo_portal", params, socket) do
+    respuesta =
+      case String.trim(params["respuesta_libre"] || "") do
+        "" -> params["respuesta"] || ""
+        libre -> libre
+      end
+
+    {:noreply,
+     socket
+     |> agregar_mensaje(
+       :usuario,
+       etiqueta_respuesta(socket.assigns.campo_portal_pendiente, respuesta)
+     )
+     |> enviar_signal("responder_campo_portal", %{respuesta: respuesta})}
+  end
+
+  # Único evento que va por `cast` y no por `call`: abrir el navegador y presentar tarda
+  # minutos (el login lo hace una persona), así que la pantalla no se queda esperando la
+  # respuesta. Lo que pase después llega por PubSub a `handle_info/2`.
+  def handle_event("presentar", _params, socket) do
+    :ok =
+      Jido.AgentServer.cast(
+        Sernac.Jido.whereis(socket.assigns.agent_id),
+        Signal.new!("presentar", %{}, source: "/reclamo_live")
+      )
+
+    {:noreply,
+     socket
+     |> assign(step: :presentando, progreso: [], error_presentacion: "")
+     |> agregar_mensaje(:usuario, "Presentalo vos.")
+     |> agregar_mensaje(
+       :asistente,
+       "Abro el navegador. Escribí tu RUT y tu ClaveÚnica ahí — yo no las veo. " <>
+         "Desde ese momento sigo solo y te voy contando."
+     )}
+  end
+
+  def handle_event("responder_en_vivo", %{"respuesta" => respuesta}, socket) do
+    {:noreply,
+     socket
+     |> agregar_mensaje(:usuario, respuesta)
+     |> enviar_signal("responder_en_vivo", %{respuesta: respuesta}, agregar_respuesta?: false)}
+  end
+
   def handle_event("registrar_folio", %{"folio" => folio}, socket) do
     {:noreply, enviar_signal(socket, "registrar_folio", %{folio: folio})}
   end
@@ -111,21 +219,34 @@ defmodule SernacWeb.ReclamoLive do
         @llm_call_timeout
       )
 
-    socket =
-      assign(socket,
-        step: agent.state.step,
-        texto: agent.state.texto || "",
-        folio: agent.state.folio || "",
-        campo_pendiente: agent.state.campo_pendiente || "",
-        datos: agent.state.datos || %{},
-        error_folio: agent.state.error_folio || ""
-      )
+    socket = reflejar(socket, agent.state)
 
     if Keyword.get(opts, :agregar_respuesta?, true) do
       agregar_respuesta_asistente(socket)
     else
       socket
     end
+  end
+
+  # El Agent limpia sus campos con `nil` (su estado se fusiona con deep merge, ver
+  # `Sernac.Actions.Reiniciar`), pero la plantilla espera siempre un valor del tipo
+  # correcto: acá se traduce uno a otro.
+  @defaults %{
+    texto: "",
+    folio: "",
+    campo_pendiente: "",
+    campo_portal_pendiente: %{},
+    datos: %{},
+    datos_portal: %{},
+    error_folio: "",
+    progreso: [],
+    error_presentacion: ""
+  }
+
+  defp reflejar(socket, estado) do
+    socket
+    |> assign(step: estado.step, pregunta_en_vivo: vacio_a_nil(estado.pregunta_en_vivo))
+    |> assign(for {clave, default} <- @defaults, do: {clave, Map.get(estado, clave) || default})
   end
 
   # El Agent deja en `texto` la pregunta puntual (cuando falta un dato) o el borrador ya
@@ -139,6 +260,9 @@ defmodule SernacWeb.ReclamoLive do
       :esperando_aprobacion ->
         agregar_mensaje(socket, :asistente, "Con eso me alcanza. Redacté este reclamo:")
 
+      :pidiendo_dato_portal ->
+        preguntar_campo_portal(socket)
+
       :para_presentar ->
         # Si volvió acá con un error, ya se muestra junto al campo del folio; no hace
         # falta repetirlo como mensaje.
@@ -146,8 +270,8 @@ defmodule SernacWeb.ReclamoLive do
           agregar_mensaje(
             socket,
             :asistente,
-            "Copiá el texto y presentalo en el portal del SERNAC. " <>
-              "Cuando te den el folio, volvé y pegámelo acá."
+            "Ya quedó listo. Corré \"mix sernac.presentar\" en tu terminal: se abre un " <>
+              "navegador, escribís tu ClaveÚnica ahí, y el reclamo se envía y se guarda solo."
           )
         else
           socket
@@ -158,6 +282,37 @@ defmodule SernacWeb.ReclamoLive do
 
       :esperando_relato ->
         agregar_mensaje(socket, :asistente, "Sin problema. Contame de nuevo qué pasó.")
+
+      # Estos dos los conduce el navegador, no la pantalla: sus mensajes los agrega
+      # `narrar/2` cuando llega la novedad por PubSub, no acá.
+      paso when paso in [:presentando, :pregunta_en_vivo] ->
+        socket
+    end
+  end
+
+  # El formulario del portal pide datos que ningún relato menciona (medio de pago, N° de
+  # cliente…). La primera vez se explica por qué aparecen preguntas nuevas justo después
+  # de haber aprobado el texto — si no, parece que el asistente se hubiera desorientado.
+  defp preguntar_campo_portal(socket) do
+    campo = socket.assigns.campo_portal_pendiente
+
+    socket
+    |> introducir_formulario(campo)
+    |> agregar_mensaje(:asistente, campo["aviso"] || pregunta_portal(campo))
+  end
+
+  defp introducir_formulario(socket, %{"aviso" => aviso}) when not is_nil(aviso), do: socket
+
+  defp introducir_formulario(socket, _campo) do
+    if map_size(socket.assigns.datos_portal) == 0 do
+      agregar_mensaje(
+        socket,
+        :asistente,
+        "El formulario del SERNAC pide algunos datos más que no mencionaste. " <>
+          "Te los pregunto y con eso queda listo."
+      )
+    else
+      socket
     end
   end
 
@@ -167,13 +322,20 @@ defmodule SernacWeb.ReclamoLive do
 
   defp mensaje(rol, texto), do: %{rol: rol, texto: String.trim(texto)}
 
-  @pasos ~w(Relato Datos Revisión Presentar Folio)
+  # El default del schema del Agent es `%{}`; la UI prefiere `nil` para poder usar `:if`.
+  defp vacio_a_nil(valor) when valor in [nil, %{}], do: nil
+  defp vacio_a_nil(valor), do: valor
+
+  @pasos ~w(Relato Datos Revisión Formulario Presentar Folio)
 
   defp paso_actual(:esperando_relato), do: 1
   defp paso_actual(:pidiendo_dato), do: 2
   defp paso_actual(:esperando_aprobacion), do: 3
-  defp paso_actual(:para_presentar), do: 4
-  defp paso_actual(:listo), do: 5
+  defp paso_actual(:pidiendo_dato_portal), do: 4
+  defp paso_actual(:para_presentar), do: 5
+  defp paso_actual(:presentando), do: 5
+  defp paso_actual(:pregunta_en_vivo), do: 5
+  defp paso_actual(:listo), do: 6
 
   @impl true
   def render(assigns) do
@@ -195,10 +357,14 @@ defmodule SernacWeb.ReclamoLive do
             <.acciones
               step={@step}
               campo_pendiente={@campo_pendiente}
+              campo_portal_pendiente={@campo_portal_pendiente}
               mensajes={@mensajes}
               texto={@texto}
               error_folio={@error_folio}
               datos={@datos}
+              progreso={@progreso}
+              pregunta_en_vivo={@pregunta_en_vivo}
+              error_presentacion={@error_presentacion}
             />
           </div>
         </section>
@@ -339,10 +505,14 @@ defmodule SernacWeb.ReclamoLive do
 
   attr :step, :atom, required: true
   attr :campo_pendiente, :string, required: true
+  attr :campo_portal_pendiente, :map, required: true
   attr :mensajes, :list, required: true
   attr :texto, :string, required: true
   attr :error_folio, :string, required: true
   attr :datos, :map, required: true
+  attr :progreso, :list, required: true
+  attr :pregunta_en_vivo, :map, default: nil
+  attr :error_presentacion, :string, required: true
 
   defp acciones(%{step: :esperando_relato} = assigns) do
     ~H"""
@@ -376,6 +546,107 @@ defmodule SernacWeb.ReclamoLive do
     """
   end
 
+  # Un campo de lista cerrada ofrece las dos vías a propósito: el desplegable con las
+  # opciones reales del portal (rápido y sin ambigüedad, la vía normal) y un campo libre
+  # para cuando la persona no se reconoce en ninguna etiqueta. Ese texto lo traduce el LLM
+  # al valor que el portal acepta (ver `Sernac.Actions.ResponderCampoPortal`), que es lo
+  # que hace que esto sea un agente y no un formulario: nadie debería tener que hablar el
+  # idioma del formulario.
+  defp acciones(%{step: :pidiendo_dato_portal} = assigns) do
+    assigns = assign(assigns, :opciones, assigns.campo_portal_pendiente["opciones"] || [])
+
+    ~H"""
+    <.form for={%{}} id={"campo-portal-#{length(@mensajes)}"} phx-submit="responder_campo_portal">
+      <div :if={@opciones != []} class="space-y-2">
+        <.input
+          type="select"
+          name="respuesta"
+          value=""
+          label={@campo_portal_pendiente["etiqueta"]}
+          prompt="Elegí una opción"
+          options={Enum.map(@opciones, &{&1["texto"], &1["valor"]})}
+        />
+        <.input
+          type="text"
+          name="respuesta_libre"
+          value=""
+          label="¿Ninguna calza? Explicalo con tus palabras"
+          placeholder="Ej: pagué con la tarjeta del banco"
+        />
+      </div>
+
+      <.input
+        :if={@opciones == []}
+        type="text"
+        name="respuesta"
+        value=""
+        label={@campo_portal_pendiente["etiqueta"]}
+        required
+      />
+
+      <.pensando texto="Anotando…" />
+      <.button variant="primary" class="mt-3 gap-2" phx-disable-with="Anotando…">
+        <.icon name="hero-paper-airplane" class="size-4" /> Responder
+      </.button>
+    </.form>
+    """
+  end
+
+  # Mientras el navegador trabaja no hay nada que responder: se muestra lo que va haciendo.
+  # Sin esto la pantalla se vería congelada los minutos que tarda el login.
+  defp acciones(%{step: :presentando} = assigns) do
+    ~H"""
+    <div class="space-y-3">
+      <p class="flex items-center gap-2 text-sm">
+        <span class="loading loading-dots loading-sm text-primary"></span>
+        Presentando el reclamo en el portal…
+      </p>
+      <.progreso_navegador progreso={@progreso} />
+    </div>
+    """
+  end
+
+  # El formulario pidió algo que la conversación no había previsto (un campo condicional,
+  # o un cambio del portal). El navegador quedó abierto esperando: se pregunta acá y la
+  # respuesta vuelve por el mismo canal.
+  defp acciones(%{step: :pregunta_en_vivo} = assigns) do
+    assigns = assign(assigns, :campo, (assigns.pregunta_en_vivo || %{})["campo"] || %{})
+
+    ~H"""
+    <div class="space-y-3">
+      <p class="text-sm text-base-content/70">
+        El navegador está esperando este dato para poder seguir.
+      </p>
+
+      <.form for={%{}} id={"en-vivo-#{length(@mensajes)}"} phx-submit="responder_en_vivo">
+        <.input
+          :if={@campo["opciones"] not in [nil, []]}
+          type="select"
+          name="respuesta"
+          value=""
+          label={@campo["etiqueta"]}
+          prompt="Elegí una opción"
+          options={Enum.map(@campo["opciones"], &{&1["texto"], &1["valor"]})}
+          required
+        />
+        <.input
+          :if={@campo["opciones"] in [nil, []]}
+          type="text"
+          name="respuesta"
+          value=""
+          label={@campo["etiqueta"] || "Tu respuesta"}
+          required
+        />
+        <.button variant="primary" class="mt-3 gap-2" phx-disable-with="Enviando…">
+          <.icon name="hero-paper-airplane" class="size-4" /> Responder
+        </.button>
+      </.form>
+
+      <.progreso_navegador progreso={@progreso} />
+    </div>
+    """
+  end
+
   defp acciones(%{step: :esperando_aprobacion} = assigns) do
     ~H"""
     <div class="space-y-3">
@@ -394,17 +665,54 @@ defmodule SernacWeb.ReclamoLive do
     """
   end
 
-  # El reclamo lo presenta la persona en su propio navegador: en celular la automatización
-  # es imposible, y en un servidor exigiría recibir su ClaveÚnica. Acá se le da el texto
-  # listo para copiar, el enlace al portal, y un campo para volver con el folio.
+  # `Sernac.Actions.Aprobar` ya dejó el reclamo en priv/scripts/reclamo_pendiente.json:
+  # acá solo se le muestra a la persona el comando que lo presenta de verdad
+  # (`mix sernac.presentar`, ver ese Mix.Task y `priv/scripts/submit_reclamo.js`). Ese
+  # comando abre su propio navegador — no este LiveView — porque el login humano puede
+  # tardar minutos y bloquearía este proceso web. El copiar/pegar manual queda como
+  # respaldo, por si la persona prefiere presentarlo ella misma o la automatización no
+  # llegó a la pantalla de confirmación.
   defp acciones(%{step: :para_presentar} = assigns) do
     ~H"""
     <div class="space-y-5">
-      <ol class="space-y-3 text-sm">
-        <li class="flex gap-3">
-          <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-base-300 text-xs font-semibold">
-            1
-          </span>
+      <article class="rounded-box border border-primary/25 bg-primary/5 p-4 sm:p-5">
+        <header class="flex items-center gap-2">
+          <.icon name="hero-rocket-launch" class="size-4 text-primary" />
+          <h2 class="text-xs font-semibold uppercase tracking-wide text-primary">
+            Presentarlo ahora
+          </h2>
+        </header>
+        <p class="mt-2 text-sm">
+          Se abre un navegador acá mismo. Escribís tu RUT y tu ClaveÚnica ahí — esta
+          aplicación nunca las ve ni las guarda. Desde ese momento sigo solo: elijo la
+          categoría, lleno el formulario y lo envío, contándote por acá lo que voy
+          haciendo. Si el portal me pide algo que no hablamos, te pregunto.
+        </p>
+        <p :if={@datos[:mercado]} class="mt-2 text-xs text-base-content/70">
+          Categoría: <span class="font-semibold text-base-content">{@datos[:mercado]}</span>
+        </p>
+        <p :if={@error_presentacion != ""} class="mt-2 text-sm text-error">{@error_presentacion}</p>
+
+        <.button
+          variant="primary"
+          class="mt-3 gap-2"
+          phx-click="presentar"
+          phx-disable-with="Abriendo…"
+        >
+          <.icon name="hero-paper-airplane" class="size-4" /> Presentar mi reclamo
+        </.button>
+
+        <p class="mt-3 border-t border-primary/20 pt-3 text-xs text-base-content/60">
+          ¿Preferís correrlo desde la terminal? <code class="font-mono">mix sernac.presentar</code>
+          hace lo mismo (sin el avance en vivo).
+        </p>
+      </article>
+
+      <details class="rounded-box border border-base-300 bg-base-100">
+        <summary class="cursor-pointer px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-base-content/70">
+          Prefiero presentarlo yo mismo / pegar el folio a mano
+        </summary>
+        <div class="space-y-3 border-t border-base-300 p-4 text-sm">
           <div class="space-y-2">
             <p>Copiá el texto del reclamo.</p>
             <button
@@ -412,64 +720,45 @@ defmodule SernacWeb.ReclamoLive do
               type="button"
               phx-hook=".CopiarTexto"
               data-texto={@texto}
-              class="btn btn-primary btn-sm gap-2"
+              class="btn btn-sm gap-2"
             >
               <.icon name="hero-clipboard-document" class="size-4" /> Copiar reclamo
             </button>
             <p id="aviso-copiado" class="hidden text-xs text-success" role="status"></p>
           </div>
-        </li>
 
-        <li class="flex gap-3">
-          <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-base-300 text-xs font-semibold">
-            2
-          </span>
-          <div class="space-y-2">
-            <p>Entrá al portal con tu ClaveÚnica y pegá el texto en el formulario.</p>
-            <p :if={@datos[:mercado]} class="text-xs text-base-content/70">
-              Categoría sugerida en el portal:
-              <span class="font-semibold text-base-content">{@datos[:mercado]}</span>
-              — confirmala vos, es una sugerencia, no una certeza.
-            </p>
-            <a
-              href="https://www.sernac.cl/app/consumidor/"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-sm gap-2"
-            >
-              <.icon name="hero-arrow-top-right-on-square" class="size-4" /> Abrir portal SERNAC
-            </a>
-          </div>
-        </li>
+          <a
+            href="https://www.sernac.cl/app/consumidor/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-sm gap-2"
+          >
+            <.icon name="hero-arrow-top-right-on-square" class="size-4" /> Abrir portal SERNAC
+          </a>
 
-        <li class="flex gap-3">
-          <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-base-300 text-xs font-semibold">
-            3
-          </span>
-          <div class="w-full space-y-2">
-            <p>Cuando SERNAC te dé el número de folio, pegalo acá para guardarlo.</p>
-            <.form for={%{}} phx-submit="registrar_folio" class="flex flex-wrap items-end gap-2">
-              <div class="min-w-0 flex-1">
-                <.input
-                  type="text"
-                  name="folio"
-                  value=""
-                  placeholder="Ej: R2026W11298159"
-                  required
-                />
-              </div>
-              <.button variant="primary" class="mb-2 gap-2" phx-disable-with="Guardando…">
-                <.icon name="hero-check" class="size-4" /> Guardar folio
-              </.button>
-            </.form>
-            <p :if={@error_folio != ""} class="text-sm text-error">{@error_folio}</p>
-          </div>
-        </li>
-      </ol>
+          <.form for={%{}} phx-submit="registrar_folio" class="flex flex-wrap items-end gap-2">
+            <div class="min-w-0 flex-1">
+              <.input
+                type="text"
+                name="folio"
+                value=""
+                label="Folio (si ya lo tenés)"
+                placeholder="Ej: R2026W11298159"
+                required
+              />
+            </div>
+            <.button variant="primary" class="mb-2 gap-2" phx-disable-with="Guardando…">
+              <.icon name="hero-check" class="size-4" /> Guardar folio
+            </.button>
+          </.form>
+          <p :if={@error_folio != ""} class="text-sm text-error">{@error_folio}</p>
+        </div>
+      </details>
 
       <p class="border-t border-base-300 pt-4 text-xs text-base-content/60">
-        Tu ClaveÚnica es tu identidad digital nacional: se escribe solo en el portal
-        oficial, en tu propio navegador. Esta aplicación nunca la recibe ni la guarda.
+        Tu ClaveÚnica es tu identidad digital nacional: se escribe solo en el navegador
+        que abre el comando, nunca en esta pantalla. Esta aplicación nunca la recibe ni
+        la guarda.
       </p>
     </div>
 
@@ -525,6 +814,27 @@ defmodule SernacWeb.ReclamoLive do
     """
   end
 
+  attr :progreso, :list, required: true
+
+  # Lo que el navegador va reportando por el canal, en el orden en que pasó. Es la única
+  # ventana que tiene la persona a un proceso que ocurre en otra pantalla.
+  defp progreso_navegador(assigns) do
+    ~H"""
+    <ol :if={@progreso != []} class="rounded-box border border-base-300 bg-base-100 p-3 text-xs">
+      <li :for={paso <- @progreso} class="flex items-start gap-2 py-0.5">
+        <.icon
+          name={if paso["estado"] == "ok", do: "hero-check-circle", else: "hero-exclamation-circle"}
+          class={["size-4 shrink-0", (paso["estado"] == "ok" && "text-success") || "text-warning"]}
+        />
+        <span class="min-w-0">
+          {paso["paso"]}
+          <span :if={paso["detalle"]} class="text-base-content/60">— {paso["detalle"]}</span>
+        </span>
+      </li>
+    </ol>
+    """
+  end
+
   attr :texto, :string, required: true
 
   defp pensando(assigns) do
@@ -534,6 +844,28 @@ defmodule SernacWeb.ReclamoLive do
       {@texto}
     </p>
     """
+  end
+
+  # La etiqueta viene del portal real, ya redactada como pregunta ("¿Qué medio de pago
+  # utilizó?"), así que se usa tal cual en vez de mantener una traducción a mano por
+  # campo: son 45 campos por mercado y cambian cuando SERNAC cambia el formulario.
+  defp pregunta_portal(%{"etiqueta" => etiqueta}) when is_binary(etiqueta) and etiqueta != "" do
+    if String.ends_with?(etiqueta, "?"), do: etiqueta, else: "#{etiqueta}:"
+  end
+
+  defp pregunta_portal(_campo), do: "Me falta un dato más:"
+
+  # En el historial se muestra la etiqueta legible ("Efectivo"), no el código que viaja al
+  # portal ("1") — que es lo que manda el desplegable.
+  defp etiqueta_respuesta(campo, respuesta) do
+    campo
+    |> Map.get("opciones", [])
+    |> List.wrap()
+    |> Enum.find(&(&1["valor"] == respuesta))
+    |> case do
+      %{"texto" => texto} -> texto
+      nil -> respuesta
+    end
   end
 
   # El Agent nombra el campo que falta; acá se traduce a una etiqueta para el formulario.

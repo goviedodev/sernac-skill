@@ -157,14 +157,18 @@ request/response síncrono (`AgentServer.call/3`). El Agent simplemente queda "p
 ```
 
 **Por qué no hay `login_claveunica` / `navigate_reclamo` / `fill_form` / `submit` /
-`show_result`**: el plan original (ver `elixir/START_PROMPT.md`, Día 4) automatizaba con
-Playwright hasta el envío del formulario. Se descartó: en celular —el caso más común— no hay
-forma de automatizar un navegador, y en un servidor la automatización exigiría recibir la
-ClaveÚnica de la persona, que es su identidad digital nacional. La aplicación **nunca** ve esa
-clave. En su lugar, el paso `para_presentar` le da a la persona el texto listo para copiar y el
-enlace al portal; ella presenta el reclamo con su propia sesión y pega el folio de vuelta para
-que quede guardado (`Sernac.Actions.RegistrarFolio`; ver "Browser Automation Bridge" más abajo
-para qué queda de la automatización).
+`show_result` como Actions del Agent**: el plan original (ver `elixir/START_PROMPT.md`, Día 4)
+automatizaba con Playwright hasta el envío del formulario, corriendo esa automatización *dentro*
+del proceso web. Eso sigue sin existir: la ClaveÚnica de la persona (identidad digital nacional)
+nunca puede pasar por el estado del Agent, por un Signal, ni por el proceso del LiveView — y
+automatizar un login humano ahí bloquearía ese proceso los minutos que tarda. En su lugar,
+`Sernac.Actions.Aprobar` deja el reclamo ya aprobado en disco
+(`priv/scripts/reclamo_pendiente.json`) y el paso `para_presentar` le muestra a la persona el
+comando `mix sernac.presentar`: un *Mix.Task* aparte —no una Action del Agent— que sí abre el
+navegador, deja que la persona escriba su ClaveÚnica ahí, y desde ese momento llena el
+formulario y lo envía de verdad (`priv/scripts/submit_reclamo.js`, ver "Browser Automation
+Bridge" más abajo). El copiar/pegar manual + `Sernac.Actions.RegistrarFolio` sigue disponible
+como respaldo.
 
 ### Cada paso como una Action de Jido
 
@@ -514,12 +518,14 @@ proceso bloqueado en `receive`.
 
 ### Cuándo sí usar Directives + PubSub
 
+> **Estado: implementado.** Es el camino de la presentación con navegador (`"presentar"` →
+> `Sernac.Actions.Presentar` → `Sernac.Browser.Sesion`). Lo que sigue describe el patrón tal
+> como quedó en el código; ver "Presentación en vivo" más abajo para las piezas concretas.
+
 Esto deja de alcanzar cuando una Action necesita avisarle al LiveView **sin que este se lo haya
-pedido en la misma request**. No hay ningún paso así en el flujo actual (todo es
-`AgentServer.call/3` síncrono), pero sería el patrón si algún día se automatizara algo lento en
-segundo plano — p. ej. el `submit` del plan original habría tardado 10-20s navegando el
-portal SERNAC, demasiado para bloquear el LiveView con un `AgentServer.call` síncrono. Ahí el
-patrón correcto sería:
+pedido en la misma request**. Es exactamente lo que pasa al presentar el reclamo: el navegador
+tarda minutos (el login lo hace una persona), y cada paso, cada pregunta y el folio final
+nacen del lado del navegador, sin ningún `call` esperándolos. El patrón:
 
 1. El LiveView manda el signal con `AgentServer.cast/2` (asíncrono, no espera respuesta)
 2. La Action arranca el trabajo largo (p. ej. bajo un `Task.Supervisor`, o vía
@@ -532,17 +538,47 @@ Esto sí es el mecanismo real de "notificación asíncrona" de Jido — reemplaz
 `Phoenix.PubSub.broadcast/3` + `receive` bloqueante que especulaba la versión anterior de este
 documento, sin bloquear ningún proceso ni arriesgar timeouts/zombies.
 
+### Presentación en vivo: el navegador bajo el Agent
+
+El navegador se lanza desde la conversación (botón "Presentar mi reclamo") y reporta lo que
+hace mientras lo hace. Las piezas:
+
+| Pieza | Rol |
+|---|---|
+| `priv/scripts/canal.js` | Protocolo NDJSON bidireccional sobre stdout/stdin. Solo se activa con `SERNAC_STREAM`, así que el modo clásico (un JSON al final, `System.cmd`) queda intacto para las tareas Mix |
+| `Sernac.Browser.Sesion` | GenServer dueño del `Port`. Traduce cada línea del canal a un Signal y se lo manda al Agent con `AgentServer.cast/2` |
+| `Sernac.Actions.Presentar` | Devuelve un `%Directive.Spawn{}` y termina. No espera al navegador |
+| `Sernac.Actions.RecibirEventoPortal` | Rutea los cuatro `"portal.*"` al estado que ve la persona |
+| `Sernac.Notificaciones` | Arma el `%Directive.Emit{}` con dispatch a `{:pubsub, topic: "reclamo:<id>"}` |
+| `priv/scripts/eco_canal.js` | Emula el protocolo sin Playwright, para testear el ciclo completo en milisegundos |
+
+**Dos cosas que no son obvias y costaron encontrar:**
+
+1. **Un `Port` no puede vivir dentro del `AgentServer`.** Su `handle_info/2` solo reconoce
+   Signals y unos pocos mensajes internos; los `{port, {:data, …}}` caen en un catch-all que
+   los descarta **en silencio**. Ni `Jido.Agent`, ni `Jido.Plugin`, ni `Jido.Sensor` exponen
+   un callback para mensajes arbitrarios. De ahí que `Sernac.Browser.Sesion` sea un GenServer
+   propio: es el patrón que Jido soporta.
+
+2. **`context.agent_server_pid` no es el pid del AgentServer** cuando la Action corre por
+   `AgentServer.call/3`. Jido lo setea con `self()` (`strategy/direct.ex:81`) y ese camino
+   ejecuta la Action en una Task efímera, así que apunta a un proceso que muere enseguida —
+   los `cast` a ese pid se pierden sin error. Por eso la sesión guarda el **id** del agente y
+   resuelve el pid por el Registry en cada aviso.
+
 ---
 
 ## 🖥️ Browser Automation Bridge
 
-> **Estado actual**: el flujo de la app (`para_presentar`, ver más arriba) **no llama a este
-> puente**. La persona presenta el reclamo ella misma en su propio navegador; la app solo le
-> da el texto para copiar y un link. Lo que sigue es tooling de descubrimiento que quedó
-> implementado por si más adelante se retoma la automatización del llenado — hoy es opcional,
-> no bloquea nada del flujo actual.
+> **Estado actual**: `mix sernac.presentar` (ver arriba) sí llama a este puente para
+> presentar el reclamo de verdad — pero corre como un *Mix.Task* aparte, invocado a mano
+> desde la terminal, nunca desde el proceso web (`Sernac.Actions.Aprobar` solo deja los
+> datos en disco). `Sernac.Browser.Bridge.ejecutar/2` bloquea el proceso que lo llama hasta
+> que Playwright termina — está bien para un Mix.Task interactivo, pero llamarlo directo
+> desde el LiveView bloquearía ese proceso los minutos que tarda el login humano.
 
-Puente con Node.js/Playwright para inspeccionar la estructura real del portal SERNAC.
+Puente con Node.js/Playwright para inspeccionar la estructura real del portal SERNAC y, con
+`mix sernac.presentar`, presentar el reclamo de verdad.
 
 ```
 priv/scripts/
@@ -551,13 +587,24 @@ priv/scripts/
 ├── inventario.js            ← extrae la estructura de una pantalla (implementado)
 ├── descubrir.js             ← recorre el portal y anota selectores reales (implementado)
 ├── fill_form.js             ← experimento de llenado, nunca clickea enviar (implementado)
+├── submit_reclamo.js        ← llena el formulario con el reclamo ya aprobado y lo envía (implementado)
+├── llenar_archivo.js        ← aplica llenarReclamo (de submit_reclamo.js) a una página local, para tests
 └── inventariar_archivo.js   ← aplica el inventario a una página local (implementado)
 ```
 
-No hay `submit_reclamo.js`: enviar el formulario de verdad sigue siendo lo que se descartó
-(ver el diagrama de estados más arriba). `fill_form.js` es un experimento, no el primer paso
-de retomar esa automatización — ver "Experimento: detección de bot post-login" más abajo
-para qué responde y qué límite tiene.
+`submit_reclamo.js` reutiliza el mismo login humano y la misma navegación verificada que
+`descubrir.js`/`fill_form.js` (`portal.js`), pero además llena el formulario con el texto ya
+aprobado por la persona (nunca datos de prueba) y clickea "Enviar" de verdad — a diferencia de
+`fill_form.js`, que es un experimento y nunca envía (ver "Experimento: detección de bot
+post-login" más abajo). Como los selectores del formulario real siguen sin estar verificados
+(mismo motivo que en "Por qué primero descubrir y no automatizar directo" más abajo),
+`submit_reclamo.js` no adivina name/id fijos: asocia cada dato al campo real por su
+etiqueta/placeholder (`valorPara/2`, cubierto por
+`test/sernac/browser/submit_reclamo_test.exs` contra la página local de prueba), imprime en la
+terminal qué llenó con qué antes de enviar, y busca el folio en la pantalla de confirmación con
+una expresión regular — si no lo encuentra, deja la captura para que la persona lo lea a mano.
+`mix sernac.presentar` guarda ese folio con el mismo `Sernac.Reclamos.Reclamo` que usa
+`Sernac.Actions.RegistrarFolio`.
 
 ### Experimento: detección de bot post-login
 
@@ -701,9 +748,11 @@ elixir/sernac_jido/
 > en `priv/scripts/portal.js` resuelve lo mismo del lado de los scripts de Node — las
 > dos listas de mercados deben mantenerse sincronizadas a mano.
 > Tampoco existen `login_claveunica.ex`, `navigate_reclamo.ex`, `fill_form.ex`, `submit.ex` ni
-> `show_result.ex` del plan original: esa automatización de browser se descartó a favor del
-> paso manual `para_presentar` + `registrar_folio.ex` (ver el diagrama de estados y "Browser
-> Automation Bridge" más arriba).
+> `show_result.ex` del plan original **como Actions del Agent**: esa automatización corre
+> aparte, en `mix sernac.presentar` + `priv/scripts/submit_reclamo.js` (ver "Browser
+> Automation Bridge" más arriba), nunca dentro del proceso del Agent/LiveView — el diagrama
+> de estados sigue terminando en `para_presentar` + `registrar_folio.ex` como respaldo
+> manual.
 
 No hay `workflows/`: no hace falta un módulo `Workflow` separado a este tamaño — el "workflow"
 es simplemente la lista de `signal_routes` declarada en el propio Agent.
@@ -943,7 +992,20 @@ end
 
 ---
 
-> **Versión**: 1.3.0 | **Basado en**: skill sernac-reclamo v1.1.0 | **Julio 2026**
+> **Versión**: 1.5.0 | **Basado en**: skill sernac-reclamo v1.1.0 | **Julio 2026**
+> Cambios en 1.5.0: el agente pregunta lo que el formulario exige y el relato no menciona
+> (`Sernac.Formularios` + schema versionado en `priv/formularios/`, destilado por
+> `mix sernac.schema`), traduciendo respuestas en lenguaje natural a los valores exactos del
+> portal. Y presenta el reclamo desde la propia conversación, mostrando el avance en vivo y
+> preguntando si el portal pide algo inesperado — con Port + NDJSON + `Directive.Emit` a
+> PubSub (ver "Presentación en vivo"). `mix sernac.presentar` sigue existiendo como camino
+> de terminal, sin avance en vivo.
+> Cambios en 1.4.0: `mix sernac.presentar` + `priv/scripts/submit_reclamo.js` presentan el
+> reclamo de verdad (login humano con ClaveÚnica, después el script llena el formulario con
+> el texto ya aprobado y envía). Sigue sin haber automatización de browser *dentro* del
+> proceso web/Agent — corre como Mix.Task aparte, precisamente para no bloquear el LiveView
+> ni recibir la ClaveÚnica en ese proceso. `Sernac.Actions.Aprobar` deja los datos en disco
+> para que ese comando los tome; el copiar/pegar manual queda como respaldo.
 > Cambios en 1.1.0: persistencia del folio SERNAC con Ash Framework + Postgres (Docker, contenedor `sernac-skill`)
 > Cambios en 1.2.0: corregida toda la documentación de Jido para reflejar la API real de
 > `jido ~> 2.3` (`Agent`/`cmd/2`, `Action`, `Signal`, `Directive`, `AgentServer`,

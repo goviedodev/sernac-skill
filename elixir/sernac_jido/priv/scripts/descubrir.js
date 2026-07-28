@@ -48,7 +48,7 @@ async function main() {
 
   const registrar = crearRegistrador(pasos);
   const intentar = crearIntentador(registrar);
-  const browser = await chromium.launch({ headless: false, slowMo: 250 });
+  const browser = await chromium.launch({ headless: false, slowMo: 60 });
   const page = await browser.newPage();
   const pantallas = pantallasGlobal;
 
@@ -85,11 +85,18 @@ async function main() {
 
       const abrio = await intentar(page, `abrir "${nombre}"`, () => abrirMercado(page, mercado));
 
+      // Se indexa por `dataItemName` (el identificador estable del portal, el mismo que
+      // usa submit_reclamo.js) y no por la etiqueta visible: la etiqueta puede cambiar de
+      // redacción sin que cambie el mercado, y para varios mercados ni siquiera coincide
+      // con su nombre ("Cobranzas" se muestra como "No me hostiguen cobranzas"). La
+      // etiqueta se guarda igual, para poder mostrarla.
+      const clave = mercado.dataItemName;
+
       if (abrio) {
-        pantallas.formularios[nombre] = await volcar(page, `05-formulario-${slug(nombre)}`);
-        log(`    ${pantallas.formularios[nombre].campos.length} campos encontrados\n`);
+        pantallas.formularios[clave] = { etiqueta: nombre, ...(await volcar(page, `05-formulario-${slug(nombre)}`)) };
+        log(`    ${pantallas.formularios[clave].campos.length} campos encontrados\n`);
       } else {
-        pantallas.formularios[nombre] = await volcar(page, `05-sin-formulario-${slug(nombre)}`);
+        pantallas.formularios[clave] = { etiqueta: nombre, ...(await volcar(page, `05-sin-formulario-${slug(nombre)}`)) };
       }
 
       const volvio = await intentar(page, `volver a categorías desde "${nombre}"`, () =>
@@ -115,14 +122,18 @@ async function main() {
   }
 }
 
+// No usar process.exit() acá: con un JSON grande (muchas pantallas/campos), corta la
+// escritura a stdout a mitad de camino antes de que el pipe termine de flushear, y
+// Sernac.Browser.Bridge recibe JSON truncado. Seteando exitCode y dejando que el
+// proceso termine solo, Node espera a que stdout drene primero.
 main()
   .then((resultado) => {
     process.stdout.write(
       JSON.stringify({ ...resultado, pasos, pantallas: pantallasGlobal, capturas_en: CAPTURAS }, null, 2)
     );
-    process.exit(resultado && resultado.ok ? 0 : 1);
+    process.exitCode = resultado && resultado.ok ? 0 : 1;
   })
   .catch((error) => {
     process.stdout.write(JSON.stringify({ ok: false, motivo: error.message, pasos }, null, 2));
-    process.exit(1);
+    process.exitCode = 1;
   });

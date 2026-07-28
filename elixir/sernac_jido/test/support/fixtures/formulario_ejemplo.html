@@ -49,6 +49,14 @@
       <input type="hidden" name="token_csrf" value="no-deberia-aparecer" />
       <input type="text" name="campo_oculto" style="display: none" />
 
+      <!-- Tampoco: el input está visible, pero su contenedor no. Es la forma real en que
+           el portal SERNAC oculta campos condicionales ("Sucursal", "Canal de venta"):
+           se inventariaban como obligatorios sin estar nunca en pantalla. -->
+      <div style="display: none">
+        <label for="campo-en-div-oculto">Campo dentro de un contenedor oculto *</label>
+        <input type="text" name="campo_en_div_oculto" id="campo-en-div-oculto" required />
+      </div>
+
       <input type="file" name="adjuntos" aria-label="Adjuntar documentos" />
 
       <button type="submit">Enviar reclamo</button>

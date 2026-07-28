@@ -72,7 +72,10 @@ defmodule Mix.Tasks.Sernac.ExperimentoLlenado do
           {:error, {:script_fallo, _codigo, cuerpo}} when is_map(cuerpo) ->
             guardar(cuerpo)
             resumen(cuerpo)
-            Mix.shell().error("\nEl experimento no se completó. Lo que sí se registró quedó guardado.")
+
+            Mix.shell().error(
+              "\nEl experimento no se completó. Lo que sí se registró quedó guardado."
+            )
 
           {:error, motivo} ->
             Mix.shell().error("\nNo se pudo completar el experimento: #{inspect(motivo)}")

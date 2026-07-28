@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-07-27T21:11:39.932Z",
+  "timestamp": "2026-07-28T03:11:40.265Z",
   "distillationEnabled": true,
   "patternsConsolidated": 0,
   "memoryCleaned": 0,
@@ -12,5 +12,5 @@
   "namespaces": [],
   "dryRun": false,
   "corrupt": false,
-  "skipped": "error: Cannot find module '/home/goviedo/.npm/_npx/76ea47b75ede528c/node_modules/bindings/bindings.js'. Please verify that the package.json has a valid \"main\" entry"
+  "skipped": "target table reasoning_patterns missing (agentdb schema not initialised)"
 }

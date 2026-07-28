@@ -13,12 +13,21 @@
  */
 async function inventario(page) {
   return page.evaluate(() => {
-    // En un archivo local sin layout, getBoundingClientRect puede dar 0x0 aunque el
-    // elemento sea parte del documento; por eso se acepta también todo lo que no esté
-    // explícitamente oculto.
+    // Se recorre el elemento Y TODOS sus ancestros: `display: none` no se hereda al
+    // estilo computado del hijo, así que un input perfectamente "visible" puede estar
+    // dentro de un contenedor oculto. Mirar solo su propio estilo hacía que el portal
+    // SERNAC reportara como obligatorios campos condicionales que nunca están en
+    // pantalla ("Sucursal", "Canal de venta") — y el agente terminaba preguntándolos.
+    //
+    // A propósito NO se usa getBoundingClientRect/offsetParent: en un archivo local sin
+    // layout pueden dar 0x0 o null aunque el elemento sí forme parte del documento, y
+    // los tests corren contra file:// (ver test/support/fixtures/formulario_ejemplo.html).
+    // El estilo computado es determinístico en ambos contextos.
     const visible = (el) => {
-      const estilo = window.getComputedStyle(el);
-      if (estilo.display === "none" || estilo.visibility === "hidden") return false;
+      for (let nodo = el; nodo && nodo.nodeType === 1; nodo = nodo.parentElement) {
+        const estilo = window.getComputedStyle(nodo);
+        if (estilo.display === "none" || estilo.visibility === "hidden") return false;
+      }
       return true;
     };
 

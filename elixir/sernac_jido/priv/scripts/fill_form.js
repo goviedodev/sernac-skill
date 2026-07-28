@@ -181,7 +181,7 @@ async function main() {
 
   const registrar = crearRegistrador(pasos);
   const intentar = crearIntentador(registrar);
-  const browser = await chromium.launch({ headless: false, slowMo: 250 });
+  const browser = await chromium.launch({ headless: false, slowMo: 60 });
   const page = await browser.newPage();
   const pantallas = pantallasGlobal;
 
@@ -236,14 +236,16 @@ async function main() {
   }
 }
 
+// No usar process.exit() acá: con un JSON grande corta la escritura a stdout antes de
+// que el pipe termine de flushear (ver mismo comentario en descubrir.js/submit_reclamo.js).
 main()
   .then((resultado) => {
     process.stdout.write(
       JSON.stringify({ ...resultado, pasos, pantallas: pantallasGlobal, capturas_en: CAPTURAS }, null, 2)
     );
-    process.exit(resultado && resultado.ok ? 0 : 1);
+    process.exitCode = resultado && resultado.ok ? 0 : 1;
   })
   .catch((error) => {
     process.stdout.write(JSON.stringify({ ok: false, motivo: error.message, pasos }, null, 2));
-    process.exit(1);
+    process.exitCode = 1;
   });

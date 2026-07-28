@@ -44,4 +44,7 @@ npm-debug.log
 /priv/scripts/node_modules/
 /priv/scripts/capturas/
 /priv/scripts/descubrimiento.json
+/priv/scripts/experimento_llenado.json
+/priv/scripts/reclamo_pendiente.json
+/priv/scripts/reclamo_presentado.json
 

@@ -1,55 +1,55 @@
 {
   "running": true,
-  "startedAt": "2026-07-27T16:05:39.654Z",
+  "startedAt": "2026-07-27T21:23:21.029Z",
   "workers": {
     "map": {
-      "runCount": 97,
-      "successCount": 97,
+      "runCount": 122,
+      "successCount": 122,
       "failureCount": 0,
-      "averageDurationMs": 12.845360824742269,
-      "lastRun": "2026-07-27T21:07:51.454Z",
-      "lastStartedAt": "2026-07-27T21:07:51.412Z",
-      "nextRun": "2026-07-27T21:22:51.259Z",
+      "averageDurationMs": 12.401639344262295,
+      "lastRun": "2026-07-28T03:23:21.615Z",
+      "lastStartedAt": "2026-07-28T03:23:21.604Z",
+      "nextRun": "2026-07-28T03:38:21.621Z",
       "isRunning": false
     },
     "audit": {
-      "runCount": 144,
-      "successCount": 144,
+      "runCount": 181,
+      "successCount": 181,
       "failureCount": 0,
-      "averageDurationMs": 13.20138888888889,
-      "lastRun": "2026-07-27T21:11:02.268Z",
-      "lastStartedAt": "2026-07-27T21:11:02.256Z",
-      "nextRun": "2026-07-27T21:21:02.275Z",
+      "averageDurationMs": 12.535911602209945,
+      "lastRun": "2026-07-28T03:25:21.946Z",
+      "lastStartedAt": "2026-07-28T03:25:21.935Z",
+      "nextRun": "2026-07-28T03:35:21.951Z",
       "isRunning": false
     },
     "optimize": {
-      "runCount": 95,
-      "successCount": 95,
+      "runCount": 120,
+      "successCount": 120,
       "failureCount": 0,
-      "averageDurationMs": 13.810526315789474,
-      "lastRun": "2026-07-27T21:09:51.154Z",
-      "lastStartedAt": "2026-07-27T21:09:50.940Z",
-      "nextRun": "2026-07-27T21:24:51.161Z",
+      "averageDurationMs": 13.091666666666667,
+      "lastRun": "2026-07-28T03:27:21.657Z",
+      "lastStartedAt": "2026-07-28T03:27:21.646Z",
+      "nextRun": "2026-07-28T03:27:21.642Z",
       "isRunning": false
     },
     "consolidate": {
-      "runCount": 49,
-      "successCount": 49,
+      "runCount": 61,
+      "successCount": 61,
       "failureCount": 0,
-      "averageDurationMs": 28.346938775510203,
-      "lastRun": "2026-07-27T21:11:39.932Z",
-      "lastStartedAt": "2026-07-27T21:11:39.926Z",
-      "nextRun": "2026-07-27T21:41:39.937Z",
+      "averageDurationMs": 25.75409836065574,
+      "lastRun": "2026-07-28T03:11:40.266Z",
+      "lastStartedAt": "2026-07-28T03:11:40.251Z",
+      "nextRun": "2026-07-28T03:41:40.270Z",
       "isRunning": false
     },
     "testgaps": {
-      "runCount": 72,
-      "successCount": 72,
+      "runCount": 90,
+      "successCount": 90,
       "failureCount": 0,
-      "averageDurationMs": 12.86111111111111,
-      "lastRun": "2026-07-27T21:17:51.055Z",
-      "lastStartedAt": "2026-07-27T21:17:51.048Z",
-      "nextRun": "2026-07-27T21:17:51.042Z",
+      "averageDurationMs": 12.366666666666667,
+      "lastRun": "2026-07-28T03:17:51.550Z",
+      "lastStartedAt": "2026-07-28T03:17:51.539Z",
+      "nextRun": "2026-07-28T03:37:51.556Z",
       "isRunning": false
     },
     "backup": {
@@ -63,13 +63,13 @@
       "isRunning": false
     },
     "harness": {
-      "runCount": 5,
-      "successCount": 5,
+      "runCount": 6,
+      "successCount": 6,
       "failureCount": 0,
-      "averageDurationMs": 18.8,
-      "lastRun": "2026-07-27T17:00:48.847Z",
-      "lastStartedAt": "2026-07-27T17:00:48.805Z",
-      "nextRun": "2026-07-27T23:00:48.853Z",
+      "averageDurationMs": 20.666666666666668,
+      "lastRun": "2026-07-27T23:00:48.887Z",
+      "lastStartedAt": "2026-07-27T23:00:48.857Z",
+      "nextRun": "2026-07-28T05:00:48.892Z",
       "isRunning": false
     },
     "predict": {
@@ -89,8 +89,8 @@
   },
   "config": {
     "autoStart": false,
-    "logDir": "/home/goviedo/proyectos/sernac-skill/.claude-flow/logs",
-    "stateFile": "/home/goviedo/proyectos/sernac-skill/.claude-flow/daemon-state.json",
+    "logDir": "/home/goviedo/proyectos/sernac/.claude-flow/logs",
+    "stateFile": "/home/goviedo/proyectos/sernac/.claude-flow/daemon-state.json",
     "maxConcurrent": 2,
     "workerTimeoutMs": 960000,
     "resourceThresholds": {
@@ -175,5 +175,5 @@
       }
     ]
   },
-  "savedAt": "2026-07-27T21:17:51.055Z"
+  "savedAt": "2026-07-28T03:27:21.657Z"
 }

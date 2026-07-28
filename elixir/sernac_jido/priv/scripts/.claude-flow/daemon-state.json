@@ -1,76 +1,76 @@
 {
   "running": true,
-  "startedAt": "2026-07-27T17:38:36.764Z",
+  "startedAt": "2026-07-27T22:17:17.970Z",
   "workers": {
     "map": {
-      "runCount": 15,
-      "successCount": 15,
+      "runCount": 37,
+      "successCount": 37,
       "failureCount": 0,
-      "averageDurationMs": 46.266666666666666,
-      "isRunning": false,
-      "nextRun": "2026-07-27T21:23:38.217Z",
-      "lastStartedAt": "2026-07-27T21:08:38.186Z",
-      "lastRun": "2026-07-27T21:08:38.205Z"
+      "averageDurationMs": 24.459459459459456,
+      "lastRun": "2026-07-28T03:32:18.484Z",
+      "lastStartedAt": "2026-07-28T03:32:18.470Z",
+      "nextRun": "2026-07-28T03:32:18.466Z",
+      "isRunning": false
     },
     "audit": {
-      "runCount": 22,
-      "successCount": 22,
+      "runCount": 54,
+      "successCount": 54,
       "failureCount": 0,
-      "averageDurationMs": 50.59090909090909,
-      "isRunning": false,
-      "nextRun": "2026-07-27T21:21:02.315Z",
-      "lastStartedAt": "2026-07-27T21:11:02.283Z",
-      "lastRun": "2026-07-27T21:11:02.306Z"
+      "averageDurationMs": 32.7777777777778,
+      "lastRun": "2026-07-28T03:29:19.183Z",
+      "lastStartedAt": "2026-07-28T03:29:19.173Z",
+      "nextRun": "2026-07-28T03:39:19.188Z",
+      "isRunning": false
     },
     "optimize": {
-      "runCount": 15,
-      "successCount": 15,
+      "runCount": 36,
+      "successCount": 36,
       "failureCount": 0,
-      "averageDurationMs": 48.4,
-      "isRunning": false,
-      "nextRun": "2026-07-27T21:27:42.355Z",
-      "lastStartedAt": "2026-07-27T21:12:42.341Z",
-      "lastRun": "2026-07-27T21:12:42.349Z"
+      "averageDurationMs": 26.500000000000007,
+      "lastRun": "2026-07-28T03:21:18.519Z",
+      "lastStartedAt": "2026-07-28T03:21:18.505Z",
+      "nextRun": "2026-07-28T03:36:18.525Z",
+      "isRunning": false
     },
     "consolidate": {
-      "runCount": 8,
-      "successCount": 8,
+      "runCount": 19,
+      "successCount": 19,
       "failureCount": 0,
-      "averageDurationMs": 52.875,
-      "isRunning": false,
-      "nextRun": "2026-07-27T21:14:38.109Z",
-      "lastStartedAt": "2026-07-27T21:14:38.112Z",
-      "lastRun": "2026-07-27T21:14:38.121Z"
+      "averageDurationMs": 28.47368421052631,
+      "lastRun": "2026-07-28T03:23:18.219Z",
+      "lastStartedAt": "2026-07-28T03:23:18.209Z",
+      "nextRun": "2026-07-28T03:53:18.222Z",
+      "isRunning": false
     },
     "testgaps": {
-      "runCount": 11,
-      "successCount": 11,
+      "runCount": 27,
+      "successCount": 27,
       "failureCount": 0,
-      "averageDurationMs": 54.45454545454545,
-      "isRunning": false,
-      "nextRun": "2026-07-27T21:26:45.712Z",
-      "lastStartedAt": "2026-07-27T21:06:45.792Z",
-      "lastRun": "2026-07-27T21:06:45.860Z"
+      "averageDurationMs": 28.000000000000004,
+      "lastRun": "2026-07-28T03:25:18.311Z",
+      "lastStartedAt": "2026-07-28T03:25:18.301Z",
+      "nextRun": "2026-07-28T03:45:18.317Z",
+      "isRunning": false
     },
     "backup": {
       "runCount": 1,
       "successCount": 1,
       "failureCount": 0,
       "averageDurationMs": 9,
-      "isRunning": false,
-      "nextRun": "2026-07-28T17:48:36.785Z",
+      "lastRun": "2026-07-27T17:48:36.779Z",
       "lastStartedAt": "2026-07-27T17:48:36.770Z",
-      "lastRun": "2026-07-27T17:48:36.779Z"
+      "nextRun": "2026-07-28T17:48:36.779Z",
+      "isRunning": false
     },
     "harness": {
-      "runCount": 1,
-      "successCount": 1,
+      "runCount": 2,
+      "successCount": 2,
       "failureCount": 0,
-      "averageDurationMs": 16,
-      "isRunning": false,
-      "nextRun": "2026-07-27T23:50:36.790Z",
-      "lastStartedAt": "2026-07-27T17:50:36.770Z",
-      "lastRun": "2026-07-27T17:50:36.786Z"
+      "averageDurationMs": 23.5,
+      "lastRun": "2026-07-27T23:50:36.827Z",
+      "lastStartedAt": "2026-07-27T23:50:36.796Z",
+      "nextRun": "2026-07-28T05:50:36.830Z",
+      "isRunning": false
     },
     "predict": {
       "runCount": 0,
@@ -89,8 +89,8 @@
   },
   "config": {
     "autoStart": false,
-    "logDir": "/home/goviedo/proyectos/sernac-skill/elixir/sernac_jido/priv/scripts/.claude-flow/logs",
-    "stateFile": "/home/goviedo/proyectos/sernac-skill/elixir/sernac_jido/priv/scripts/.claude-flow/daemon-state.json",
+    "logDir": "/home/goviedo/proyectos/sernac/elixir/sernac_jido/priv/scripts/.claude-flow/logs",
+    "stateFile": "/home/goviedo/proyectos/sernac/elixir/sernac_jido/priv/scripts/.claude-flow/daemon-state.json",
     "maxConcurrent": 2,
     "workerTimeoutMs": 960000,
     "resourceThresholds": {
@@ -175,5 +175,5 @@
       }
     ]
   },
-  "savedAt": "2026-07-27T21:14:38.121Z"
+  "savedAt": "2026-07-28T03:32:18.484Z"
 }

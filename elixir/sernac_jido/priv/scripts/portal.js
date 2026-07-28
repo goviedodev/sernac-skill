@@ -12,6 +12,7 @@
 const path = require("path");
 const fs = require("fs");
 const { inventario } = require("./inventario");
+const canal = require("./canal");
 
 const PORTAL = "https://www.sernac.cl/portal/617/w3-propertyvalue-518.html";
 // Destino real al que lleva el botón "Ingresa" de la página pública — verificado a mano
@@ -173,8 +174,13 @@ async function volcar(page, nombre) {
 
 function crearRegistrador(pasos) {
   return function registrar(nombre, estado, extra = {}) {
-    pasos.push({ paso: nombre, estado, ...extra });
+    const paso = { paso: nombre, estado, ...extra };
+    pasos.push(paso);
     log(`${estado === "ok" ? "✓" : "✗"} ${nombre}${extra.detalle ? ` — ${extra.detalle}` : ""}`);
+    // El mismo evento que se acumula para el reporte final se emite al canal, para que
+    // Elixir pueda mostrar el avance en vivo en vez de enterarse recién al cerrar el
+    // navegador (ver canal.js). Fuera del modo streaming esto no hace nada.
+    canal.emitir({ tipo: "paso", ...paso });
   };
 }
 
@@ -208,30 +214,62 @@ async function abrirMercado(page, mercado) {
     .locator(`a[name="linkMercados"][data-item-name="${mercado.dataItemName}"]`)
     .first()
     .click({ timeout: ESPERA_CORTA });
+
+  await cerrarModalDeBienvenida(page);
+
   await page.waitForSelector("textarea", { timeout: ESPERA_CORTA });
-  await page.waitForTimeout(1000);
+  await page.waitForTimeout(300);
 }
 
 /**
- * Sale del formulario de una categoría y espera a que la cuadrícula de categorías
- * vuelva a estar en pantalla, para poder seguir con la próxima. No asume un selector
- * fijo de "volver" (el portal es dinámico): si hay un botón con ese tipo de texto lo usa,
- * y si no, recurre a la navegación del historial del navegador.
+ * Cierra el modal que algunas categorías muestran al abrirse ("¿Cuándo utilizar No me
+ * hostiguen cobranzas?", con botones "Volver" y "De acuerdo").
+ *
+ * Sin esto el formulario queda detrás del overlay: el inventario vuelve vacío y cualquier
+ * intento de escribir un campo falla. Pasó de verdad — un recorrido completo de Cobranzas
+ * terminó con cero campos descubiertos por este modal.
+ *
+ * No todas las categorías lo tienen, así que la ausencia del modal no es un error. Y se
+ * busca el botón *dentro* del modal, no en toda la página: "Volver" también existe suelto
+ * en el formulario, y clickear ese saldría de la categoría recién abierta.
  */
-async function volverACategorias(page, textosConocidos) {
-  const boton = page
-    .locator(
-      'button:has-text("Volver"), a:has-text("Volver"), ' +
-        'button:has-text("Atrás"), a:has-text("Atrás"), ' +
-        'button:has-text("Cancelar"), a:has-text("Cancelar")'
-    )
+async function cerrarModalDeBienvenida(page) {
+  const modal = page.locator('.modal:visible, [role="dialog"]:visible').first();
+
+  try {
+    await modal.waitFor({ state: "visible", timeout: 3000 });
+  } catch {
+    return false; // esta categoría no muestra modal
+  }
+
+  const aceptar = modal
+    .locator('button:has-text("De acuerdo"), button:has-text("Acepto"), button:has-text("Continuar")')
     .first();
 
-  if (await boton.count()) {
-    await boton.click();
-  } else {
-    await page.goBack();
-  }
+  if ((await aceptar.count()) === 0) return false;
+
+  await aceptar.click({ timeout: ESPERA_CORTA });
+  await modal.waitFor({ state: "hidden", timeout: ESPERA_CORTA }).catch(() => {});
+  await page.waitForTimeout(300);
+
+  return true;
+}
+
+/**
+ * Vuelve a la cuadrícula de categorías para seguir con el próximo mercado.
+ *
+ * Re-navega desde cero en vez de buscar un botón "Volver". Buscarlo era frágil por dos
+ * motivos que se vieron en recorridos reales: el formulario tiene su propio "Volver" y los
+ * modales de bienvenida **también**, así que el selector podía agarrar el equivocado; y
+ * cuando no encontraba ninguno caía en `goBack()`, que devuelve a una página con estado ya
+ * perdido. En ambos casos el recorrido se cortaba después del primer mercado — que es
+ * justamente lo que hacía que solo se descubriera una categoría por corrida.
+ *
+ * La ruta de ida ya está resuelta y verificada en `loginYHastaCategorias`; acá se repite
+ * su último tramo, que no depende de dónde estemos parados.
+ */
+async function volverACategorias(page, textosConocidos) {
+  await irACuadriculaDeCategorias(page);
 
   // Se espera por el texto REAL que ya vimos en la cuadrícula (no el nombre canónico
   // del SKILL.md, que puede venir recortado en pantalla) — es la señal de que volvimos.
@@ -240,7 +278,39 @@ async function volverACategorias(page, textosConocidos) {
     textosConocidos,
     { timeout: ESPERA_CORTA }
   );
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(300);
+}
+
+/**
+ * Navega hasta la cuadrícula de categorías desde cualquier punto del portal ya logueado:
+ * "Reclamo" → "Ingresar" → aceptar términos. Es el tramo final de `loginYHastaCategorias`,
+ * extraído para poder repetirlo entre mercado y mercado.
+ */
+async function irACuadriculaDeCategorias(page) {
+  const href = await page
+    .locator('a[href*="a=reclamo"]')
+    .first()
+    .getAttribute("href", { timeout: ESPERA_CORTA });
+
+  if (!href) throw new Error('no se encontró ningún link a "a=reclamo"');
+
+  await page.goto(new URL(href, page.url()).toString(), { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(700);
+
+  // Estos dos pueden no aparecer según por dónde se entre; su ausencia no es un error.
+  await page
+    .locator('button:has-text("Ingresar")')
+    .first()
+    .click({ timeout: ESPERA_CORTA })
+    .catch(() => {});
+  await page.waitForTimeout(700);
+
+  await page
+    .locator('button:has-text("Acepto y continuar")')
+    .first()
+    .click({ timeout: ESPERA_CORTA })
+    .catch(() => {});
+  await page.waitForTimeout(700);
 }
 
 /**
@@ -292,6 +362,15 @@ async function loginYHastaCategorias(page, pantallas, intentar, registrar) {
   log(`  Te espero hasta ${ESPERA_HUMANO / 60000} minutos…`);
   log("─".repeat(68) + "\n");
 
+  // Es la pausa más larga de todo el recorrido y la única que depende de la persona: sin
+  // avisarla por el canal, quien mire la web ve el proceso "colgado" varios minutos.
+  canal.emitir({
+    tipo: "esperando_humano",
+    motivo: "login",
+    detalle: "Escribí tu RUT y tu ClaveÚnica en el navegador que se abrió.",
+    espera_maxima_ms: ESPERA_HUMANO,
+  });
+
   try {
     await page.waitForURL("**/www.sernac.cl/**", { timeout: ESPERA_HUMANO });
     registrar("login ClaveÚnica (hecho por la persona)", "ok", { url: page.url() });
@@ -301,37 +380,15 @@ async function loginYHastaCategorias(page, pantallas, intentar, registrar) {
     return { ok: false, motivo: "el login no se completó" };
   }
 
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(1000);
   pantallas.dashboard = await volcar(page, "03-dashboard");
 
-  // Pasos del dashboard: verificados en SKILL.md, pero por texto visible (frágil).
-  // Si alguno falla, el inventario del dashboard ya quedó guardado arriba.
-  //
-  // "Reclamo" es un <a> con href real (confirmado inventariando el dashboard real, no
-  // un <button> como se había asumido) — se navega directo por esa razón, igual que
-  // PORTAL_CONSUMIDOR más arriba, en vez de depender del clic.
-  await intentar(page, 'ir a "Reclamo"', async () => {
-    const href = await page
-      .locator('a[href*="a=reclamo"]')
-      .first()
-      .getAttribute("href", { timeout: ESPERA_CORTA });
-    if (!href) throw new Error('no se encontró ningún link a "a=reclamo"');
-    await page.goto(new URL(href, page.url()).toString(), { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(2000);
-  });
-
-  // El dashboard trae un botón "Ingresar" idéntico por cada tarjeta de categoría (7 en
-  // la práctica) — .first() evita que Playwright tire "strict mode violation" por
-  // ambigüedad; alcanza porque después de "ir a Reclamo" el que importa es el primero.
-  await intentar(page, 'clic en "Ingresar"', async () => {
-    await page.locator('button:has-text("Ingresar")').first().click({ timeout: ESPERA_CORTA });
-    await page.waitForTimeout(2000);
-  });
-
-  await intentar(page, 'aceptar términos', async () => {
-    await page.locator('button:has-text("Acepto y continuar")').first().click({ timeout: ESPERA_CORTA });
-    await page.waitForTimeout(2000);
-  });
+  // "Reclamo" es un <a> con href real (confirmado inventariando el dashboard real, no un
+  // <button> como se había asumido), así que se navega directo en vez de depender del clic
+  // — igual que PORTAL_CONSUMIDOR más arriba. Los dos clics que siguen ("Ingresar",
+  // "Acepto y continuar") pueden no aparecer y no son un error; el mismo tramo se reusa
+  // entre mercado y mercado (ver volverACategorias).
+  await intentar(page, "ir a la cuadrícula de categorías", () => irACuadriculaDeCategorias(page));
 
   pantallas.categorias = await volcar(page, "04-categorias");
   log(`\n  Categorías: ${pantallas.categorias.clickeables.length} elementos clickeables\n`);
@@ -356,6 +413,8 @@ module.exports = {
   crearRegistrador,
   crearIntentador,
   abrirMercado,
+  cerrarModalDeBienvenida,
   volverACategorias,
+  irACuadriculaDeCategorias,
   loginYHastaCategorias,
 };

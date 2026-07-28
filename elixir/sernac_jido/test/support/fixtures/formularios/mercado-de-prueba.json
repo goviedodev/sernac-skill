@@ -1,0 +1,73 @@
+{
+  "mercado": "Mercado de prueba",
+  "etiqueta": "Mercado de prueba",
+  "campos": [
+    {
+      "name": "nombreEmpresa",
+      "id": "nombreEmpresa",
+      "tag": "input",
+      "type": "text",
+      "etiqueta": "¿Cuál es la empresa contra la que reclama?",
+      "obligatorio": true,
+      "opciones": []
+    },
+    {
+      "name": "nombreEmpresaCompleto",
+      "id": "nombreEmpresaCompleto",
+      "tag": "input",
+      "type": "text",
+      "etiqueta": "Nombre comercial",
+      "obligatorio": true,
+      "opciones": []
+    },
+    {
+      "name": "fechaHecho",
+      "id": "fechaHecho",
+      "tag": "input",
+      "type": "text",
+      "etiqueta": "¿Cuándo cometió la posible infracción la empresa reclamada?",
+      "obligatorio": true,
+      "opciones": []
+    },
+    {
+      "name": "medioPago",
+      "id": "medioPago",
+      "tag": "select",
+      "type": "select-one",
+      "etiqueta": "¿Qué medio de pago utilizó?",
+      "obligatorio": true,
+      "opciones": [
+        { "valor": "1", "texto": "Efectivo" },
+        { "valor": "3", "texto": "Tarjeta de crédito bancaria" },
+        { "valor": "12", "texto": "No pagué nada" }
+      ]
+    },
+    {
+      "name": "numCliente",
+      "id": "numCliente",
+      "tag": "input",
+      "type": "text",
+      "etiqueta": "N° de cliente",
+      "obligatorio": true,
+      "opciones": []
+    },
+    {
+      "name": null,
+      "id": "campoSoloConId",
+      "tag": "input",
+      "type": "text",
+      "etiqueta": "Campo que solo trae id",
+      "obligatorio": true,
+      "opciones": []
+    },
+    {
+      "name": "boletaHecho",
+      "id": "boletaHecho",
+      "tag": "input",
+      "type": "text",
+      "etiqueta": "Número de boleta (Opcional)",
+      "obligatorio": false,
+      "opciones": []
+    }
+  ]
+}

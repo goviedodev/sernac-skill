@@ -16,7 +16,12 @@ defmodule Sernac.Actions.Reiniciar do
        folio: nil,
        datos: nil,
        campo_pendiente: nil,
-       error_folio: nil
+       datos_portal: nil,
+       campo_portal_pendiente: nil,
+       error_folio: nil,
+       progreso: nil,
+       pregunta_en_vivo: nil,
+       error_presentacion: nil
      }}
   end
 end

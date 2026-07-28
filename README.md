@@ -149,6 +149,40 @@ node sernac-automation.js 11.111.111-1 tu-clave
 
 > ⚠️ ClaveÚnica puede pedir Captcha o 2FA. Si pasa, usa `headless: false` para ver el navegador e interactuar manualmente.
 
+Este repo también incluye una implementación más completa en `elixir/sernac_jido/`: una
+app Phoenix con LiveView + LLM que conversa, redacta el reclamo y lo deja aprobado, y un
+comando (`mix sernac.presentar`) que corre la automatización de Playwright de verdad
+sobre ese texto ya aprobado. Ver [`elixir/sernac_jido/README.md`](elixir/sernac_jido/README.md)
+para instalarla y correrla en tu propia máquina.
+
+---
+
+## 🚫 ¿Por qué no hay una versión web pública hosteada?
+
+Sería más cómodo publicar esto en un servidor y que cualquiera lo use desde una URL, sin
+instalar nada — pero la parte que automatiza el portal **no puede correr ahí** sin
+comprometer algo que no vale la pena comprometer:
+
+- La automatización necesita abrir un navegador visible y que una persona escriba su RUT
+  y su ClaveÚnica en él. En un servidor no hay a quién mostrarle esa ventana — la única
+  forma de que "funcione para cualquiera" sería que el servidor capturara el usuario y la
+  clave de cada visitante para loguearse por ellos.
+- ClaveÚnica es la identidad digital nacional de Chile (SII, Registro Civil, Fonasa,
+  bancos). Un servidor que la recibe y la reenvía a un agente automatizado, aunque sea con
+  buena intención, es estructuralmente lo mismo que un sitio de phishing: junta usuario y
+  clave de un sistema estatal para actuar en nombre de la persona. Una sola brecha (una
+  inyección, un log mal configurado, una dependencia comprometida) expondría la identidad
+  completa de todos los que lo hayan usado — no solo su reclamo SERNAC. Automatizar ese
+  login a nombre de terceros y a escala tampoco respeta los términos del portal ni de
+  ClaveÚnica.
+
+Por eso el diseño, tanto acá como en `elixir/sernac_jido/`, mantiene la automatización
+corriendo **en la máquina de cada persona**, con su propia sesión gráfica: las
+credenciales nunca salen de ahí ni tocan un servidor central. Para que le sirva a
+cualquiera, no solo a quien tiene la máquina donde corre, cada persona corre su propia
+instancia local siguiendo estos mismos pasos — empaquetar esto como un CLI instalable
+(`npx ...`) para bajar esa fricción es un paso pendiente, no algo que exista todavía.
+
 ---
 
 ## 📁 Estructura del repositorio

@@ -1,0 +1,362 @@
+{
+  "campos": [
+    {
+      "etiqueta": null,
+      "id": "aceptoReclamoCheck",
+      "name": null,
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "checkbox"
+    },
+    {
+      "etiqueta": "¿Cuál es la empresa contra la que reclama?",
+      "id": "nombreEmpresa",
+      "name": "nombreEmpresa",
+      "obligatorio": true,
+      "opciones": [],
+      "tag": "input",
+      "type": "text"
+    },
+    {
+      "etiqueta": "Nombre comercial",
+      "id": "nombreEmpresaCompleto",
+      "name": "nombreEmpresaCompleto",
+      "obligatorio": true,
+      "opciones": [],
+      "tag": "input",
+      "type": "text"
+    },
+    {
+      "etiqueta": "¿Cuándo cometió la posible infracción la empresa reclamada?",
+      "id": "fechaHecho",
+      "name": "fechaHecho",
+      "obligatorio": true,
+      "opciones": [],
+      "tag": "input",
+      "type": "text"
+    },
+    {
+      "etiqueta": "¿Qué producto o servicio compró o contrató?",
+      "id": "productoServicio",
+      "name": "productoServicio",
+      "obligatorio": true,
+      "opciones": [],
+      "tag": "textarea",
+      "type": "textarea"
+    },
+    {
+      "etiqueta": "¿Qué marca es el producto o servicio que compró o contrató?",
+      "id": "productoMarca",
+      "name": "productoMarca",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "text"
+    },
+    {
+      "etiqueta": "¿Qué medio de pago utilizó?",
+      "id": "medioPago",
+      "name": "medioPago",
+      "obligatorio": true,
+      "opciones": [
+        {
+          "texto": "Efectivo",
+          "valor": "1"
+        },
+        {
+          "texto": "Tarjeta de débito bancaria",
+          "valor": "2"
+        },
+        {
+          "texto": "Tarjeta de crédito bancaria",
+          "valor": "3"
+        },
+        {
+          "texto": "Tarjeta de crédito de la misma tienda",
+          "valor": "4"
+        },
+        {
+          "texto": "Tarjeta de crédito de otra tienda",
+          "valor": "5"
+        },
+        {
+          "texto": "Cheque",
+          "valor": "6"
+        },
+        {
+          "texto": "Transferencia electrónica",
+          "valor": "7"
+        },
+        {
+          "texto": "Paypal",
+          "valor": "8"
+        },
+        {
+          "texto": "Tarjeta de prepago",
+          "valor": "9"
+        },
+        {
+          "texto": "Gift Card",
+          "valor": "10"
+        },
+        {
+          "texto": "Canje de puntos, millas u otro similar",
+          "valor": "11"
+        },
+        {
+          "texto": "No pagué nada",
+          "valor": "12"
+        }
+      ],
+      "tag": "select",
+      "type": "select-one"
+    },
+    {
+      "etiqueta": "¿Cuál es el precio del producto o servicio reclamado?",
+      "id": "tramoValorComercial",
+      "name": "tramoValorComercial",
+      "obligatorio": true,
+      "opciones": [
+        {
+          "texto": "No hay dinero asociado",
+          "valor": "1"
+        },
+        {
+          "texto": "Hasta $10.000",
+          "valor": "2"
+        },
+        {
+          "texto": "$10.001 a $50.000",
+          "valor": "3"
+        },
+        {
+          "texto": "$50.001 a $100.000",
+          "valor": "4"
+        },
+        {
+          "texto": "$100.001 a $500.000",
+          "valor": "5"
+        },
+        {
+          "texto": "$500.001 a $1.000.000",
+          "valor": "6"
+        },
+        {
+          "texto": "Más de $1.000.000",
+          "valor": "7"
+        },
+        {
+          "texto": "Quiero indicar el precio exacto",
+          "valor": "8"
+        }
+      ],
+      "tag": "select",
+      "type": "select-one"
+    },
+    {
+      "etiqueta": "Adicional a ese monto, ¿sufrió algún daño o debió hacer algún gasto debido al problema que tuvo? (en pesos chilenos)",
+      "id": "tramoPerdidaGasto",
+      "name": "tramoPerdidaGasto",
+      "obligatorio": false,
+      "opciones": [
+        {
+          "texto": "No sufrí daños ni gasté dinero además de la compra misma",
+          "valor": "1"
+        },
+        {
+          "texto": "Hasta $10.000",
+          "valor": "2"
+        },
+        {
+          "texto": "$10.001 a $50.000",
+          "valor": "3"
+        },
+        {
+          "texto": "$50.001 a $100.000",
+          "valor": "4"
+        },
+        {
+          "texto": "$100.001 a $500.000",
+          "valor": "5"
+        },
+        {
+          "texto": "$500.001 a $1.000.000",
+          "valor": "6"
+        },
+        {
+          "texto": "Más de $1.000.000",
+          "valor": "7"
+        },
+        {
+          "texto": "Quiero indicar el monto exacto",
+          "valor": "8"
+        }
+      ],
+      "tag": "select",
+      "type": "select-one"
+    },
+    {
+      "etiqueta": "¿Cuál es su problema?",
+      "id": "situacionHecho",
+      "name": "situacionHecho",
+      "obligatorio": true,
+      "opciones": [],
+      "tag": "textarea",
+      "type": "textarea"
+    },
+    {
+      "etiqueta": "¿Qué tendría que hacer la empresa para que usted considere su problema solucionado?",
+      "id": "solucionHecho",
+      "name": "solucionHecho",
+      "obligatorio": true,
+      "opciones": [],
+      "tag": "textarea",
+      "type": "textarea"
+    },
+    {
+      "etiqueta": "Otra solución",
+      "id": "solucionHecho_2",
+      "name": "solucionHecho_2",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "textarea",
+      "type": "textarea"
+    },
+    {
+      "etiqueta": "Sí",
+      "id": "reclamoHechoSi",
+      "name": "reclamoHecho",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "radio"
+    },
+    {
+      "etiqueta": "No",
+      "id": "reclamoHechoNo",
+      "name": "reclamoHecho",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "radio"
+    },
+    {
+      "etiqueta": "Sí",
+      "id": "discriminacionSi",
+      "name": "discriminacion",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "radio"
+    },
+    {
+      "etiqueta": "No",
+      "id": "discriminacionNo",
+      "name": "discriminacion",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "radio"
+    },
+    {
+      "etiqueta": "Si tiene documentos que respalden su reclamo, adjúntelos. Esto reforzará su solicitud.",
+      "id": "documentos",
+      "name": "documentos",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "file"
+    },
+    {
+      "etiqueta": "Tipo de antecedente",
+      "id": "tipoDocumento",
+      "name": "tipoDocumento",
+      "obligatorio": false,
+      "opciones": [
+        {
+          "texto": "Boleta o comprobante de pago",
+          "valor": "7"
+        },
+        {
+          "texto": "Contrato",
+          "valor": "8"
+        },
+        {
+          "texto": "Estado de cuenta",
+          "valor": "9"
+        },
+        {
+          "texto": "Documento de identidad (recomendado)",
+          "valor": "10"
+        },
+        {
+          "texto": "Fotografía del producto",
+          "valor": "11"
+        },
+        {
+          "texto": "Otro",
+          "valor": "12"
+        }
+      ],
+      "tag": "select",
+      "type": "select-one"
+    },
+    {
+      "etiqueta": "¿Cuál es el número de boleta u otro documento de pago o reserva? (Opcional)",
+      "id": "boletaHecho",
+      "name": "boletaHecho",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "text"
+    },
+    {
+      "etiqueta": null,
+      "id": "reclamoHecho_1628 ",
+      "name": "eventoHecho",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "radio"
+    },
+    {
+      "etiqueta": null,
+      "id": "reclamoHecho_1668 ",
+      "name": "eventoHecho",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "radio"
+    },
+    {
+      "etiqueta": "Ninguno",
+      "id": "reclamoHecho_0",
+      "name": "eventoHecho",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "radio"
+    },
+    {
+      "etiqueta": "Sí",
+      "id": "prensaConsumidorSi",
+      "name": "prensaConsumidor",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "radio"
+    },
+    {
+      "etiqueta": "No",
+      "id": "prensaConsumidorNo",
+      "name": "prensaConsumidor",
+      "obligatorio": false,
+      "opciones": [],
+      "tag": "input",
+      "type": "radio"
+    }
+  ],
+  "etiqueta": "Telecomunicaciones",
+  "mercado": "Telecomunicaciones"
+}

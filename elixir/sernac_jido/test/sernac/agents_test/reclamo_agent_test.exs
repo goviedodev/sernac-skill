@@ -1,5 +1,5 @@
 defmodule Sernac.Agents.ReclamoAgentTest do
-  use Sernac.DataCase, async: true
+  use Sernac.DataCase, async: false
 
   alias Sernac.Actions.{
     Aprobar,
@@ -7,6 +7,7 @@ defmodule Sernac.Agents.ReclamoAgentTest do
     RecibirRelato,
     RegistrarFolio,
     Reiniciar,
+    ResponderCampoPortal,
     ResponderDato
   }
 
@@ -64,6 +65,75 @@ defmodule Sernac.Agents.ReclamoAgentTest do
 
     assert agent.state.step == :esperando_relato
     assert Sernac.Reclamos.Reclamo |> Ash.read!() == []
+  end
+
+  # El tramo que nace del formulario del portal, no del relato. Se necesita un `mercado`
+  # para que haya schema que consultar: el MockClient no lo infiere (deja todo en nil), así
+  # que acá se siembra explícitamente — es lo que en producción devuelve el LLM real.
+  describe "preguntas que salen del formulario del portal" do
+    setup do
+      on_exit(fn -> File.rm(Aprobar.ruta_pendiente()) end)
+      :ok
+    end
+
+    defp hasta_aprobar do
+      agent = ReclamoAgent.new(state: %{datos: %{mercado: "Mercado de prueba"}})
+
+      {agent, _} =
+        ReclamoAgent.cmd(agent, {RecibirRelato, %{relato: "Me cobraron de más"}})
+        |> avanzar_hasta_aprobacion()
+
+      elem(ReclamoAgent.cmd(agent, Aprobar), 0)
+    end
+
+    test "aprobar el texto no alcanza: primero pregunta lo que el relato no dio" do
+      agent = hasta_aprobar()
+
+      assert agent.state.step == :pidiendo_dato_portal
+      assert agent.state.campo_portal_pendiente["name"] == "medioPago"
+    end
+
+    test "va preguntando de a uno hasta completar el formulario" do
+      agent = hasta_aprobar()
+
+      {agent, _} = ReclamoAgent.cmd(agent, {ResponderCampoPortal, %{respuesta: "efectivo"}})
+      assert agent.state.campo_portal_pendiente["name"] == "numCliente"
+
+      {agent, _} = ReclamoAgent.cmd(agent, {ResponderCampoPortal, %{respuesta: "9876"}})
+      assert agent.state.campo_portal_pendiente["id"] == "campoSoloConId"
+
+      {agent, _} = ReclamoAgent.cmd(agent, {ResponderCampoPortal, %{respuesta: "último"}})
+      assert agent.state.step == :para_presentar
+
+      # La respuesta libre quedó traducida al valor que acepta el portal.
+      assert agent.state.datos_portal["medioPago"] == "1"
+      assert agent.state.datos_portal["numCliente"] == "9876"
+    end
+
+    test "reiniciar limpia también lo respondido del portal" do
+      agent = hasta_aprobar()
+      {agent, _} = ReclamoAgent.cmd(agent, {ResponderCampoPortal, %{respuesta: "efectivo"}})
+
+      {agent, _} = ReclamoAgent.cmd(agent, Reiniciar)
+
+      assert agent.state.step == :esperando_relato
+      assert agent.state.datos_portal in [nil, %{}]
+      assert agent.state.campo_portal_pendiente in [nil, %{}]
+    end
+  end
+
+  # Un mercado sin schema descubierto no puede bloquear el flujo: se salta el tramo del
+  # portal y se presenta igual (el comportamiento que existía antes de Sernac.Formularios).
+  test "un mercado sin schema pasa directo a presentar" do
+    agent = ReclamoAgent.new(state: %{datos: %{mercado: "Mercado Que No Existe"}})
+
+    {agent, _} =
+      ReclamoAgent.cmd(agent, {RecibirRelato, %{relato: "x"}})
+      |> avanzar_hasta_aprobacion()
+
+    {agent, _} = ReclamoAgent.cmd(agent, Aprobar)
+
+    assert agent.state.step == :para_presentar
   end
 
   defp avanzar_hasta_aprobacion({agent, directives}) do
